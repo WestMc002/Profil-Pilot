@@ -1,0 +1,323 @@
+// Profil Pilot – Screenshots mit Beispieldaten (hell und dunkel) für GitHub
+// Copyright (C) 2026 Günther Schoder · https://www.westmc002.de
+// Lizenz: GNU General Public License v3.0 oder später (siehe LICENSE)
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace ProfilPilot
+{
+    /// <summary>
+    /// Erzeugt die Screenshots für die README aus erfundenen Beispieldaten. Aufruf: "Profil Pilot.exe" --screenshots [Zielordner].
+    /// Profil, Einstellungen und Protokolle werden dabei weder gelesen noch verändert: Konto, Rechner und Messwerte sind
+    /// erfunden (CurrentUser, BackupPage.DemoFill), die Sicherung zum Wiederherstellen ist ein Beispiel-Manifest im Temp-Ordner.
+    /// Ablage: hell.png / dunkel.png (Seite „Sichern“) und &lt;name&gt;-hell.png / &lt;name&gt;-dunkel.png.
+    /// Jedes Bild wird einmal vor schwarzem und einmal vor weißem Hintergrund aufgenommen; daraus ergeben sich
+    /// durchsichtige runde Ecken und der Windows-Schatten. (Vorlage: Wake on LAN, Demo.cs)
+    /// </summary>
+    internal static class Demo
+    {
+        /// <summary>true, solange die Screenshots erstellt werden (erfundenes Konto, kein privater Pfad im Bild).</summary>
+        public static bool Active;
+        /// <summary>Beispielkonto in der neuen Domäne (Seite „Wiederherstellen“) statt in der alten.</summary>
+        public static bool NewAccount;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT { public int Left, Top, Right, Bottom; }
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out RECT value, int size);
+
+        private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+
+        public static bool RunScreenshots(string outDir)
+        {
+            string temp = Path.Combine(Path.GetTempPath(), "Profil Pilot Screenshots " + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Active = true;
+                ErrorLog.Disabled = true;
+                Directory.CreateDirectory(outDir);
+                try { File.Delete(Path.Combine(outDir, "Fehler.txt")); } catch { }
+                string backup = Path.Combine(temp, "mmuster");
+                CreateDemoBackup(backup);
+
+                // Maus aus dem Bild (rechts unten auf dem Hauptbildschirm)
+                var area = Screen.PrimaryScreen.WorkingArea;
+                Cursor.Position = new Point(area.Right - 2, area.Bottom - 2);
+
+                using (var backdrop = new Backdrop())
+                {
+                    // Hintergrundfläche einmal vorab anzeigen
+                    backdrop.Cover(new Rectangle(area.Right - 2, area.Bottom - 2, 1, 1), Color.Black, IntPtr.Zero);
+                    Pump(300);
+                    backdrop.Hide();
+
+                    foreach (bool dark in new[] { false, true })
+                    {
+                        Theme.Override = dark;
+                        Theme.Refresh();
+                        string suffix = dark ? "dunkel" : "hell";
+
+                        // altes Konto: Sichern (Titelbild) und „Vor dem Umzug“
+                        NewAccount = false;
+                        using (var main = NewMain(area))
+                        {
+                            main.DemoShow("sichern");
+                            main.DemoBackup.DemoFill();
+                            ShowForShot(main);
+                            main.DemoBackup.DemoFill(); // nach dem Anzeigen noch einmal (Anordnung mit endgültiger Breite)
+                            Pump(400);
+                            Shot(backdrop, main, Path.Combine(outDir, suffix + ".png"));
+                            main.DemoShow("vorbereitung");
+                            Pump(600);
+                            Shot(backdrop, main, Path.Combine(outDir, "vorbereitung-" + suffix + ".png"));
+                            main.Close();
+                        }
+                        Pump(300);
+
+                        // neues Konto: Wiederherstellen aus der Beispielsicherung
+                        NewAccount = true;
+                        using (var main = NewMain(area))
+                        {
+                            main.DemoShow("wiederherstellen");
+                            ShowForShot(main);
+                            main.DemoRestore.DemoLoad(backup, @"E:\Umzug\mmuster " + DateTime.Now.ToString("yyyy-MM-dd") + " 0915");
+                            Pump(800);
+                            Shot(backdrop, main, Path.Combine(outDir, "wiederherstellen-" + suffix + ".png"));
+                            main.Close();
+                        }
+                        Pump(300);
+                        NewAccount = false;
+
+                        using (var about = new AboutDialog(null))
+                        {
+                            ShowForShot(about);
+                            Shot(backdrop, about, Path.Combine(outDir, "info-" + suffix + ".png"));
+                            about.Close();
+                        }
+                        Pump(300);
+                    }
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                try { File.WriteAllText(Path.Combine(outDir, "Fehler.txt"), ex.ToString()); } catch { }
+                return false;
+            }
+            finally
+            {
+                Theme.Override = null;
+                Active = false;
+                NewAccount = false;
+                ErrorLog.Disabled = false;
+                try { Directory.Delete(temp, true); } catch { }
+            }
+        }
+
+        private static MainForm NewMain(Rectangle area)
+        {
+            var main = new MainForm(new Settings { ReadOnly = true, NavPinned = true }, null, true);
+            main.StartPosition = FormStartPosition.Manual;
+            main.Size = new Size(Math.Min(area.Width - 2 * S(main, 24), S(main, 1180)), Math.Min(area.Height - 2 * S(main, 24), S(main, 860)));
+            main.Location = new Point(area.Left + (area.Width - main.Width) / 2, area.Top + Math.Max(0, (area.Height - main.Height) / 2));
+            return main;
+        }
+
+        /// <summary>Beispielsicherung: nur das Manifest und die Listen für Netzlaufwerke und Drucker (keine Dateien).</summary>
+        private static void CreateDemoBackup(string dir)
+        {
+            Directory.CreateDirectory(Path.Combine(dir, "Windows"));
+            var m = new Manifest
+            {
+                User = @"ALTEFIRMA\mmuster",
+                Sid = "S-1-5-21-1111111111-2222222222-3333333333-1105",
+                Computer = "PC-BUERO-07",
+                Date = DateTime.Today.AddHours(9).AddMinutes(15)
+            };
+            m.Set("Desktop", 37, 412L << 20);
+            m.Set("Dokumente", 1284, 3170L << 20);
+            m.Set("Downloads", 512, 6830L << 20);
+            m.Set("Bilder", 2310, 9420L << 20);
+            m.Set("Videos", 14, 2250L << 20);
+            m.Set("Chrome", 1, 96L << 10);
+            m.Set("Edge", 1, 41L << 10);
+            m.Set("Signaturen", 6, 182L << 10);
+            m.Set("Vorlagen", 2, 64L << 10);
+            m.Set("Outlook", 1, 1840L << 20);
+            m.Set("Autovervollstaendigung", 1, 312L << 10);
+            m.Set("Netzlaufwerke", 2, 0);
+            m.Set("Drucker", 1, 0);
+            m.Set("Hintergrund", 1, 2200L << 10);
+            m.Set("Kurznotizen", 2, 88L << 10);
+            m.Set("Schnellzugriff", 1, 9L << 10);
+            m.Save(dir);
+            File.WriteAllText(Path.Combine(dir, @"Windows\Netzlaufwerke.txt"), "H:\t\\\\fileserver\\home$\\mmuster\r\nP:\t\\\\fileserver\\projekte\r\n", new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(dir, @"Windows\Drucker.txt"), "\\\\printserver\\Buero-Farbe\r\nStandard=\\\\printserver\\Buero-Farbe\r\n", new UTF8Encoding(false));
+        }
+
+        private static void ShowForShot(Form f)
+        {
+            f.ShowInTaskbar = false;
+            f.Show();
+            f.TopMost = true;
+            f.Activate();
+            Pump(1500); // Aufbau und Symbole
+        }
+
+        private static void Shot(Backdrop backdrop, Form f, string file)
+        {
+            Cursor.Position = new Point(Screen.PrimaryScreen.WorkingArea.Right - 2, Screen.PrimaryScreen.WorkingArea.Bottom - 2);
+            Pump(200);
+            Save(Capture(backdrop, f.Handle, FrameBounds(f), Margin(f)), file);
+        }
+
+        private static int S(Control c, float v)
+        {
+            try { using (var g = c.CreateGraphics()) return (int)Math.Round(v * g.DpiX / 96f); }
+            catch { return (int)v; }
+        }
+
+        /// <summary>Sichtbarer Fensterrahmen ohne den unsichtbaren Größenänderungsrand.</summary>
+        private static Rectangle FrameBounds(Form f)
+        {
+            RECT r;
+            return DwmGetWindowAttribute(f.Handle, DWMWA_EXTENDED_FRAME_BOUNDS, out r, Marshal.SizeOf(typeof(RECT))) == 0
+                ? Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom)
+                : f.Bounds;
+        }
+
+        /// <summary>Rand um das Fenster für den Schatten (24 Einheiten).</summary>
+        private static int Margin(Control c)
+        {
+            return S(c, 24);
+        }
+
+        /// <summary>Nimmt den Bereich vor schwarzem und vor weißem Hintergrund auf und berechnet daraus die Durchsichtigkeit.</summary>
+        private static Bitmap Capture(Backdrop backdrop, IntPtr target, Rectangle bounds, int margin)
+        {
+            // nur der sichtbare Bildschirm: liegt das Fenster am Rand, wäre der Bereich daneben sonst schwarz
+            var r = Rectangle.Intersect(Rectangle.Inflate(bounds, margin, margin), Screen.FromHandle(target).Bounds);
+            backdrop.Cover(r, Color.Black, target);
+            Pump(300);
+            using (var onBlack = Grab(r))
+            {
+                backdrop.Cover(r, Color.White, target);
+                Pump(300);
+                using (var onWhite = Grab(r))
+                {
+                    backdrop.Hide();
+                    return Combine(onBlack, onWhite);
+                }
+            }
+        }
+
+        private static Bitmap Grab(Rectangle r)
+        {
+            var bmp = new Bitmap(r.Width, r.Height, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(bmp)) g.CopyFromScreen(r.Location, Point.Empty, r.Size);
+            return bmp;
+        }
+
+        private static Bitmap Combine(Bitmap onBlack, Bitmap onWhite)
+        {
+            int w = onBlack.Width, h = onBlack.Height;
+            var rect = new Rectangle(0, 0, w, h);
+            var result = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+            var bd = onBlack.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            var wd = onWhite.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            var od = result.LockBits(rect, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                int n = bd.Stride * h;
+                var b = new byte[n];
+                var wh = new byte[n];
+                var o = new byte[n];
+                Marshal.Copy(bd.Scan0, b, 0, n);
+                Marshal.Copy(wd.Scan0, wh, 0, n);
+                for (int i = 0; i + 3 < n; i += 4)
+                {
+                    int diff = ((wh[i] - b[i]) + (wh[i + 1] - b[i + 1]) + (wh[i + 2] - b[i + 2])) / 3;
+                    int a = Math.Max(0, Math.Min(255, 255 - diff));
+                    if (a == 0) continue; // ganz durchsichtig
+                    for (int c = 0; c < 3; c++) o[i + c] = (byte)Math.Min(255, b[i + c] * 255 / a);
+                    o[i + 3] = (byte)a;
+                }
+                Marshal.Copy(o, 0, od.Scan0, n);
+            }
+            finally
+            {
+                onBlack.UnlockBits(bd);
+                onWhite.UnlockBits(wd);
+                result.UnlockBits(od);
+            }
+            return result;
+        }
+
+        private static void Save(Bitmap bmp, string file)
+        {
+            using (bmp) bmp.Save(file, ImageFormat.Png);
+        }
+
+        /// <summary>Wartet und verarbeitet dabei die Fensternachrichten (Zeichnen, Laden).</summary>
+        private static void Pump(int ms)
+        {
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < ms)
+            {
+                Application.DoEvents();
+                Thread.Sleep(10);
+            }
+        }
+
+        /// <summary>Einfarbige Fläche hinter dem aufgenommenen Bereich.</summary>
+        private sealed class Backdrop : Form
+        {
+            public Backdrop()
+            {
+                FormBorderStyle = FormBorderStyle.None;
+                ShowInTaskbar = false;
+                StartPosition = FormStartPosition.Manual;
+                TopMost = true;
+            }
+
+            protected override bool ShowWithoutActivation { get { return true; } }
+
+            protected override CreateParams CreateParams
+            {
+                get
+                {
+                    var cp = base.CreateParams;
+                    cp.ExStyle |= 0x08000000 | 0x00000080; // WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW
+                    return cp;
+                }
+            }
+
+            public void Cover(Rectangle r, Color color, IntPtr target)
+            {
+                BackColor = color;
+                Bounds = r;
+                if (!Visible) Show();
+                // vor alle anderen Fenster legen, danach das aufgenommene Fenster bzw. Menü wieder davor
+                SetWindowPos(Handle, HwndTopmost, 0, 0, 0, 0, NoMoveSizeActivate);
+                SetWindowPos(target, HwndTopmost, 0, 0, 0, 0, NoMoveSizeActivate);
+                Refresh();
+            }
+
+            private static readonly IntPtr HwndTopmost = new IntPtr(-1);
+            private const uint NoMoveSizeActivate = 0x0001 | 0x0002 | 0x0010; // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+
+            [DllImport("user32.dll")]
+            private static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        }
+    }
+}

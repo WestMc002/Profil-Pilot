@@ -1,0 +1,144 @@
+// Profil Pilot – Programmstart
+// Copyright (C) 2026 Günther Schoder · https://www.westmc002.de
+// Lizenz: GNU General Public License v3.0 oder später (siehe LICENSE)
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+
+[assembly: AssemblyTitle("Profil Pilot")]
+[assembly: AssemblyProduct("Profil Pilot")]
+// Version (Haupt.Neben.Jahr.MonatTag) erzeugt Erstellen.bat in VersionInfo.cs (AppInfo.Version)
+[assembly: AssemblyDescription("Profil Pilot")]
+[assembly: AssemblyCopyright("© 2026 Günther Schoder")]
+
+namespace ProfilPilot
+{
+    internal static class Program
+    {
+        private static Mutex _instance;
+
+        [STAThread]
+        private static int Main(string[] args)
+        {
+            // Lange Pfade (\\?\…) zulassen. Muss vor dem ersten Dateizugriff stehen, sonst gilt die alte Pfadbehandlung
+            // (die EXE wird ohne Zielframework-Angabe gebaut und liefe sonst im Kompatibilitätsmodus von .NET 4.0).
+            try
+            {
+                AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling", false);
+                AppContext.SetSwitch("Switch.System.IO.BlockLongPaths", false);
+            }
+            catch { }
+
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+
+            // Screenshots mit Beispieldaten (hell und dunkel) für GitHub, z. B. aus der Erstellen.bat
+            if (args.Length > 0 && string.Equals(args[0], "--screenshots", StringComparison.OrdinalIgnoreCase))
+            {
+                string outDir = args.Length > 1 ? args[1] : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Screenshots");
+                return Demo.RunScreenshots(outDir) ? 0 : 1;
+            }
+
+            // Neustart durch das Update-Skript: „--nach-update [<Kennung>]“ (Kennung des Versuchs, 32 Hex-Zeichen).
+            // Wie ein normaler Start; das Fenster meldet das Ergebnis. /tray wird angenommen, Profil Pilot hat aber keinen Infobereich.
+            if (args.Length >= 1 && args.Length <= 3 && string.Equals(args[0], "--nach-update", StringComparison.OrdinalIgnoreCase))
+            {
+                MainForm.AfterUpdate = true;
+                bool ok = true;
+                for (int i = 1; i < args.Length; i++)
+                {
+                    if (args[i].Equals("/tray", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (i == 1 && UpdateCheck.IsAttemptId(args[i])) MainForm.UpdateAttemptId = args[i];
+                    else ok = false;
+                }
+                if (!ok) { MainForm.AfterUpdate = false; MainForm.UpdateAttemptId = null; }
+                args = new string[0];
+            }
+
+            // „--usmt <SID>“: Neustart mit Administratorrechten für die Seite „Komplettes Profil (USMT)“
+            string usmtSid = null;
+            if (args.Length == 2 && string.Equals(args[0], "--usmt", StringComparison.OrdinalIgnoreCase))
+                usmtSid = Usmt.ValidSid(args[1]) ? args[1] : "";
+
+            // Nur ein Fenster je Benutzer: ein zweiter Start holt das laufende Fenster nach vorne.
+            // Beim Neustart mit Administratorrechten kurz warten, bis das bisherige Fenster zu ist.
+            bool first = false;
+            try
+            {
+                _instance = new Mutex(true, "Local\\ProfilPilot.Fenster", out first);
+                if (!first && (usmtSid != null || MainForm.AfterUpdate))
+                {
+                    // Neustart (Adminrechte bzw. nach dem Update): kurz warten, bis die alte Instanz ganz beendet ist
+                    try { first = _instance.WaitOne(15000); }
+                    catch (AbandonedMutexException) { first = true; }
+                }
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // anderes Konto (Zustimmung mit einem anderen Administratorkonto): Mutex des Benutzers nicht zugänglich
+                first = usmtSid != null;
+            }
+            if (!first)
+            {
+                ActivateRunning();
+                return 0;
+            }
+
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (s, e) => ShowCrash(e.Exception);
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => ShowCrash(e.ExceptionObject as Exception);
+
+            var settings = Settings.Load();
+            Application.Run(new MainForm(settings, usmtSid));
+            GC.KeepAlive(_instance);
+            return 0;
+        }
+
+        /// <summary>Unerwarteter Fehler: Details nach Fehler.log schreiben und kurz melden.</summary>
+        private static void ShowCrash(Exception ex)
+        {
+            ErrorLog.AddBlock("Unerwarteter Fehler in Version " + AppInfo.Version, ex == null ? "Unbekannter Fehler" : ex.ToString());
+            try
+            {
+                MessageBox.Show("Unerwarteter Fehler: " + (ex == null ? "unbekannt" : ex.Message) + "\r\n\r\nEinzelheiten stehen im Fehlerprotokoll.",
+                    Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            catch { }
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsIconic(IntPtr hWnd);
+
+        private static void ActivateRunning()
+        {
+            try
+            {
+                var me = Process.GetCurrentProcess();
+                foreach (var p in Process.GetProcessesByName(me.ProcessName))
+                {
+                    using (p)
+                    {
+                        if (p.Id == me.Id || p.SessionId != me.SessionId || p.MainWindowHandle == IntPtr.Zero) continue;
+                        if (IsIconic(p.MainWindowHandle)) ShowWindow(p.MainWindowHandle, 9); // SW_RESTORE
+                        SetForegroundWindow(p.MainWindowHandle);
+                        return;
+                    }
+                }
+            }
+            catch { }
+        }
+    }
+}

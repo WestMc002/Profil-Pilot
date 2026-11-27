@@ -1,0 +1,144 @@
+name: Release
+
+# Release v<Version> aus dem signierten Release-Paket. Das Paket entsteht auf dem PC des Herausgebers
+# (Erstellen.bat: ZIP "Profil-Pilot-<Version>.zip" mit "Profil Pilot.exe" + Liesmich.txt, dazu ein mit dem
+# privaten Schlüssel signiertes Manifest) und liegt direkt im Ordner Release. Der Workflow baut nichts
+# selbst: Er prüft, dass ZIP und Manifest zur Version passen (Name, Version, SHA-256 - die Signatur prüft
+# erst Profil Pilot, der Schlüssel ist nicht auf GitHub), und hängt beide an das Release.
+# Release-Seite: oben "Änderungen" (Punkte aus dem Commit-Text zur Version), darunter die Installation.
+# - Run workflow (Versionsnummer): Release anlegen; gibt es es schon, nur den Release-Text auffrischen.
+# - Änderung dieser Datei auf main: Release-Texte aller vorhandenen Releases auffrischen.
+# - VORABVERSION: 'true' = neue Releases werden als "Pre-release" angelegt und vorhandene
+#   so markiert; für die erste stabile Version auf 'false' stellen.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version, z. B. 1.5.2026.1127'
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  VORABVERSION: 'true'
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # ganze Historie, um den Commit zur Version zu finden
+
+      - name: Versionen bestimmen
+        id: ver
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $existing = @(gh release list --repo "${{ github.repository }}" --limit 100 --json tagName --jq '.[].tagName' | ForEach-Object { $_.TrimStart('v') })
+          $new = ''
+          if ('${{ github.event_name }}' -eq 'workflow_dispatch') { $v = '${{ github.event.inputs.version }}'.TrimStart('v') }
+          else { $v = '' }   # Änderung des Workflows: nur Texte auffrischen
+          if ($v) {
+            if ($v -notmatch '^\d+\.\d+\.\d+\.\d+$') { throw "Ungültige Version: $v" }
+            if ($existing -notcontains $v) { $new = $v }
+          }
+          $refresh = if ($v) { @($existing | Where-Object { $_ -eq $v }) } else { $existing }
+          "new=$new" >> $env:GITHUB_OUTPUT
+          "refresh=$($refresh -join ' ')" >> $env:GITHUB_OUTPUT
+          Write-Host "Neu: '$new' / Text auffrischen: '$($refresh -join ' ')'"
+
+      - name: Release-Texte erstellen
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()   # Umlaute aus git richtig lesen
+          New-Item -ItemType Directory -Path 'notes' -Force | Out-Null
+          $all = @('${{ steps.ver.outputs.new }}') + ('${{ steps.ver.outputs.refresh }}' -split ' ') | Where-Object { $_ }
+          foreach ($ver in $all) {
+            # "Änderungen" = Zeilen mit "- " aus dem neuesten Commit, dessen Text die Version nennt
+            $sha = git log --format=%H -F --grep="$ver" -n 1
+            if (-not $sha) { $sha = git rev-parse HEAD }
+            $body = git log -1 --format=%b $sha
+            $items = @($body -split "`r?`n" | Where-Object { $_ -match '^\s*[-*] ' } | ForEach-Object { '- ' + ($_.Trim() -replace '^[-*]\s+', '') })
+            if ($items.Count -eq 0) { $items = @('- siehe Liesmich.txt') }
+            # Texte mit Variablen ohne typografische Anführungszeichen (sonst ParserError in "…")
+            $head = @()
+            if ($env:VORABVERSION -eq 'true') {
+              $head = @('> **Vorabversion** – Profil Pilot ist noch in Erprobung. Vor dem ersten Einsatz beim Kunden bitte an einem Testrechner bzw. in einer VM ausprobieren.', '')
+            }
+            $lines = $head + @('## Änderungen', '') + $items + @(
+              '',
+              '## Installation',
+              '',
+              "1. ``Profil-Pilot-$ver.zip`` herunterladen und in einen eigenen Ordner mit Schreibrechten entpacken, z. B. ``C:\Tools\Profil Pilot``.",
+              '2. Im alten Profil `Profil Pilot.exe` starten, die Seite „Vor dem Umzug“ durchgehen und „Sichern“ (z. B. auf einen USB-Datenträger).',
+              '3. Nach dem Domänenwechsel im neuen Konto starten und „Wiederherstellen“ wählen.',
+              '4. Komplettes Profil mit USMT: Seite „Komplettes Profil (USMT)“, braucht Administratorrechte. USMT wird nicht mitgeliefert, Profil Pilot installiert es auf Wunsch direkt von Microsoft.',
+              ''
+            )
+            # Signatur: alle Versionen auf GitHub haben ein signiertes Paket
+            if (Test-Path -LiteralPath "Release\Profil-Pilot-$ver.manifest") {
+              $lines += @('Signatur: `Profil-Pilot-<Version>.manifest` ist die signierte Prüfsumme des ZIP. Profil Pilot installiert Updates nur, wenn diese Signatur gültig ist.', '')
+            }
+            $lines += @('Voraussetzung: Windows 10 (ab Version 1803) oder 11 mit .NET Framework 4.7.2 oder neuer – ist dort vorhanden. Ausführliche Beschreibung: `Liesmich.txt` im ZIP.')
+            $lines | Set-Content -Path "notes\$ver.md" -Encoding utf8   # pwsh 7: UTF-8 ohne BOM
+            Write-Host "---- $ver"; Get-Content "notes\$ver.md"
+          }
+
+      - name: Release-Paket pruefen
+        if: steps.ver.outputs.new != ''
+        shell: pwsh
+        run: |
+          $ver = '${{ steps.ver.outputs.new }}'
+          $zip = "Release\Profil-Pilot-$ver.zip"
+          $man = "Release\Profil-Pilot-$ver.manifest"
+          if (-not (Test-Path -LiteralPath $zip)) { throw "Im Ordner Release fehlt $zip" }
+          if (-not (Test-Path -LiteralPath $man)) { throw "Im Ordner Release fehlt $man" }
+          $bytes = [IO.File]::ReadAllBytes($man)
+          if ([Array]::IndexOf($bytes, [byte]13) -ge 0) { throw 'Das Manifest enthaelt CR (Zeilenende muss LF sein, sonst passt die Signatur nicht)' }
+          $werte = @{}
+          foreach ($z in ([Text.Encoding]::UTF8.GetString($bytes) -split "`n")) { if ($z -match '^([A-Za-z0-9]+)=(.*)$') { $werte[$Matches[1]] = $Matches[2] } }
+          if ($werte['Programm'] -cne 'Profil Pilot') { throw "Manifest: Programm ist '$($werte['Programm'])'" }
+          if ($werte['Version'] -cne $ver) { throw "Manifest: Version ist '$($werte['Version'])', erwartet $ver" }
+          if ($werte['Datei'] -cne "Profil-Pilot-$ver.zip") { throw "Manifest: Datei ist '$($werte['Datei'])'" }
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($werte['SHA256'] -cne $hash) { throw "Manifest: SHA256 passt nicht zum ZIP ($hash)" }
+          if (-not $werte['Signatur']) { throw 'Manifest: Signatur fehlt' }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $zip).Path)
+          try { $namen = @($z.Entries | ForEach-Object { $_.FullName }) } finally { $z.Dispose() }
+          if ($namen -notcontains 'Profil Pilot.exe') { throw 'Im ZIP fehlt Profil Pilot.exe' }
+          # nur EXE und Liesmich gehören ins ZIP
+          if (@($namen | Where-Object { $_ -notin @('Profil Pilot.exe', 'Liesmich.txt') }).Count -gt 0) { throw "Unerwartete Dateien im ZIP: $($namen -join ', ')" }
+          Write-Host "Release-Paket in Ordnung: $($namen -join ', ') - SHA256 $hash, Schluessel $($werte['Schluessel'])"
+
+      - name: Release anlegen
+        if: steps.ver.outputs.new != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ver = '${{ steps.ver.outputs.new }}'
+          $pre = @()
+          if ($env:VORABVERSION -eq 'true') { $pre = @('--prerelease') }
+          gh release create "v$ver" "Release\Profil-Pilot-$ver.zip" "Release\Profil-Pilot-$ver.manifest" --repo "${{ github.repository }}" --title "Profil Pilot $ver" --notes-file "notes\$ver.md" --target $env:GITHUB_SHA @pre
+          if ($LASTEXITCODE -ne 0) { throw "Release v$ver konnte nicht angelegt werden" }
+
+      - name: Release-Texte auffrischen
+        if: steps.ver.outputs.refresh != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $pre = if ($env:VORABVERSION -eq 'true') { '--prerelease' } else { '--prerelease=false' }
+          foreach ($ver in ('${{ steps.ver.outputs.refresh }}' -split ' ' | Where-Object { $_ })) {
+            gh release edit "v$ver" --repo "${{ github.repository }}" --notes-file "notes\$ver.md" $pre
+            if ($LASTEXITCODE -ne 0) { throw "Release-Text v$ver konnte nicht aktualisiert werden" }
+          }

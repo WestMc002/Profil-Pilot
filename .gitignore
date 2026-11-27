@@ -1,0 +1,27 @@
+# Gebaute Programme und Build-Ausgaben
+*.exe
+*.neu.exe
+Erstellen.log
+Quellcode/VersionInfo.cs
+
+# Sicherungen und Entwürfe
+Backup/
+Bin/
+Design/
+
+# USMT (Microsoft, aus dem Windows ADK) wird nicht mitverteilt
+USMT/
+
+# Laufzeitdaten
+Fehler.log
+*.ini
+Screenshots/Fehler.txt
+
+# Windows
+Thumbs.db
+desktop.ini
+
+# Schluesseldateien (nie hochladen)
+*.key
+*.pfx
+*.snk

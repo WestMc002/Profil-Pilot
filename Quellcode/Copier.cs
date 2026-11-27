@@ -1,0 +1,444 @@
+// Profil Pilot – Ordner messen und kopieren
+// Copyright (C) 2026 Günther Schoder · https://www.westmc002.de
+// Lizenz: GNU General Public License v3.0 oder später (siehe LICENSE)
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading;
+
+namespace ProfilPilot
+{
+    /// <summary>Zähler eines Kopiervorgangs.</summary>
+    internal sealed class CopyResult
+    {
+        public int Copied;
+        /// <summary>Im Ziel schon gleich vorhanden (gleiche Größe, Änderungszeit und gleicher Inhalt).</summary>
+        public int Same;
+        /// <summary>Bewusst nicht kopiert (im Ziel neuer, Verknüpfungen).</summary>
+        public int Skipped;
+        /// <summary>Nur in OneDrive (nicht auf diesem PC), nicht heruntergeladen.</summary>
+        public int Cloud;
+        public int Failed;
+        /// <summary>Durch Ausschlüsse (Muster, Größe) nicht gesichert.</summary>
+        public int Excluded;
+        public long Bytes;
+    }
+
+    /// <summary>
+    /// Ausschlüsse beim Sichern: Dateimuster (z. B. „*.iso“) und Höchstgröße; beim Wiederherstellen optional nur eine
+    /// Dateiendung (z. B. nur .pst). Muster werden mit Zeitlimit geprüft; eine Zeitüberschreitung schließt die Datei aus.
+    /// </summary>
+    internal sealed class CopyFilter
+    {
+        private static readonly TimeSpan RxTimeout = TimeSpan.FromMilliseconds(250);
+        private readonly List<Regex> _patterns = new List<Regex>();
+        public readonly List<string> Patterns = new List<string>();
+        public long MaxBytes;
+        public string OnlyExtension;
+
+        /// <summary>Muster durch ; oder , getrennt, z. B. „*.iso; *.tmp; ~*“; maxMb 0 = keine Grenze.</summary>
+        public static CopyFilter Parse(string patterns, int maxMb)
+        {
+            var f = new CopyFilter { MaxBytes = maxMb > 0 ? maxMb * 1024L * 1024L : 0 };
+            foreach (string raw in (patterns ?? "").Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string p = raw.Trim();
+                if (p.Length == 0 || p.Length > 100 || p.IndexOfAny(new[] { '\\', '/', ':', '"', '<', '>', '|' }) >= 0) continue;
+                if (f.Patterns.Count >= 50) break;
+                string rx = "^" + Regex.Escape(p).Replace(@"\*", ".*").Replace(@"\?", ".") + "$";
+                f._patterns.Add(new Regex(rx, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RxTimeout));
+                f.Patterns.Add(p);
+            }
+            return f;
+        }
+
+        public bool IsEmpty { get { return _patterns.Count == 0 && MaxBytes <= 0 && OnlyExtension == null; } }
+
+        public bool Excludes(string name, long length)
+        {
+            if (OnlyExtension != null && !name.EndsWith(OnlyExtension, StringComparison.OrdinalIgnoreCase)) return true;
+            if (MaxBytes > 0 && length > MaxBytes) return true;
+            foreach (var rx in _patterns)
+            {
+                try { if (rx.IsMatch(name)) return true; }
+                catch (RegexMatchTimeoutException) { return true; }
+            }
+            return false;
+        }
+
+        public string Describe()
+        {
+            var parts = new List<string>();
+            if (Patterns.Count > 0) parts.Add(string.Join("; ", Patterns));
+            if (MaxBytes > 0) parts.Add("Dateien über " + Paths.Size(MaxBytes));
+            return string.Join(", ", parts);
+        }
+    }
+
+    /// <summary>
+    /// Kopiert Ordner rekursiv. Ordner-Verknüpfungen (Junctions, symbolische Links) werden nicht verfolgt, Dateien,
+    /// die nur in OneDrive liegen, nicht heruntergeladen. Jede Datei wird erst als „.profilpilot-teil“ geschrieben
+    /// und danach umbenannt, damit bei einem Abbruch keine halben Dateien unter dem richtigen Namen liegen.
+    /// </summary>
+    internal sealed class Copier
+    {
+        public const string PartSuffix = ".profilpilot-teil";
+        private const int RecallOnOpen = 0x40000, RecallOnDataAccess = 0x400000;
+
+        private readonly Job _job;
+        /// <summary>Vorhandene Dateien im Ziel nur ersetzen, wenn die Quelle neuer ist.</summary>
+        public bool OnlyNewer;
+        /// <summary>Ausschlüsse (null = keine).</summary>
+        public CopyFilter Filter;
+        private int _excludedLogged;
+        /// <summary>Ordner, deren ganze Pfadkette schon geprüft ist (keine Verknüpfung von der Wurzel an).</summary>
+        private readonly HashSet<string> _safeDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Ganze Pfadkette des Ordners ohne Verknüpfung? (gemerkt je Ordner, damit nicht jede Datei die Kette erneut prüft)</summary>
+        private bool DirSafe(string dir, out string link)
+        {
+            link = null;
+            if (_safeDirs.Contains(dir)) return true;
+            link = Paths.LinkInChain(dir);
+            if (link != null) return false;
+            _safeDirs.Add(dir);
+            return true;
+        }
+
+        public Copier(Job job)
+        {
+            _job = job;
+        }
+
+        public static bool IsCloudOnly(FileAttributes a)
+        {
+            int v = (int)a;
+            return (a & FileAttributes.Offline) != 0 || (v & RecallOnDataAccess) != 0 || (v & RecallOnOpen) != 0;
+        }
+
+        /// <summary>Dateien, die nie mitkopiert werden.</summary>
+        private static bool Ignore(string name, bool root)
+        {
+            if (root && name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) return true; // Anzeigename des Ordners, gehört dem Zielprofil
+            if (name.Equals("Thumbs.db", StringComparison.OrdinalIgnoreCase)) return true;
+            if (name.StartsWith("~$", StringComparison.Ordinal)) return true; // Sperrdateien von Office
+            if (name.EndsWith(PartSuffix, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        private static bool Excluded(string dir, IList<string> exclude)
+        {
+            if (exclude == null) return false;
+            foreach (string x in exclude) if (Paths.Same(dir, x)) return true;
+            return false;
+        }
+
+        private static List<FileSystemInfo> List(string dir)
+        {
+            return new DirectoryInfo(LongPath.L(dir)).EnumerateFileSystemInfos().ToList();
+        }
+
+        /// <summary>Größe und Anzahl der Dateien, die kopiert würden.</summary>
+        public static void Measure(string root, IList<string> exclude, CancellationToken token, out long bytes, out int files, out int cloud, CopyFilter filter = null)
+        {
+            bytes = 0;
+            files = 0;
+            cloud = 0;
+            var stack = new Stack<string>();
+            stack.Push(root);
+            while (stack.Count > 0)
+            {
+                token.ThrowIfCancellationRequested();
+                string dir = stack.Pop();
+                List<FileSystemInfo> entries;
+                try { entries = List(dir); }
+                catch { continue; }
+                foreach (var e in entries)
+                {
+                    string full = Path.Combine(dir, e.Name);
+                    if ((e.Attributes & FileAttributes.Directory) != 0)
+                    {
+                        if (Paths.IsLink(full, e.Attributes) || Excluded(full, exclude)) continue;
+                        stack.Push(full);
+                        continue;
+                    }
+                    if (Ignore(e.Name, dir == root) || Paths.IsLink(full, e.Attributes)) continue;
+                    if (IsCloudOnly(e.Attributes)) { cloud++; continue; }
+                    var fi = e as FileInfo;
+                    long len = fi != null ? fi.Length : 0;
+                    if (filter != null && filter.Excludes(e.Name, len)) continue;
+                    bytes += len;
+                    files++;
+                }
+            }
+        }
+
+        /// <summary>Ordner src nach dst kopieren (dst wird angelegt).</summary>
+        public void CopyTree(string src, string dst, IList<string> exclude, CopyResult r)
+        {
+            // Quelle und Ziel: die ganze Pfadkette einschließlich der Wurzel darf über keine Verknüpfung führen
+            string link;
+            if (!DirSafe(src, out link) || !DirSafe(dst, out link))
+            {
+                r.Failed++;
+                _job.Error("Nicht kopiert: Der Pfad führt über eine Verknüpfung („" + link + "“).");
+                return;
+            }
+            var stack = new Stack<KeyValuePair<string, string>>();
+            stack.Push(new KeyValuePair<string, string>(src, dst));
+            while (stack.Count > 0)
+            {
+                _job.Token.ThrowIfCancellationRequested();
+                var pair = stack.Pop();
+                string sdir = pair.Key, ddir = pair.Value;
+                string chain;
+                if (!DirSafe(ddir, out chain) || !DirSafe(sdir, out chain))
+                {
+                    r.Skipped++;
+                    _job.Warn("Übersprungen: „" + chain + "“ ist eine Verknüpfung.");
+                    continue;
+                }
+                try { Directory.CreateDirectory(LongPath.L(ddir)); }
+                catch (Exception ex)
+                {
+                    r.Failed++;
+                    _job.Error("Ordner nicht angelegt: " + ddir + " – " + ex.Message);
+                    continue;
+                }
+                List<FileSystemInfo> entries;
+                try { entries = List(sdir); }
+                catch (Exception ex)
+                {
+                    r.Failed++;
+                    _job.Error("Ordner nicht lesbar: " + sdir + " – " + ex.Message);
+                    continue;
+                }
+                foreach (var e in entries)
+                {
+                    _job.Token.ThrowIfCancellationRequested();
+                    string s = Path.Combine(sdir, e.Name), d = Path.Combine(ddir, e.Name);
+                    if ((e.Attributes & FileAttributes.Directory) != 0)
+                    {
+                        if (Paths.IsLink(s, e.Attributes))
+                        {
+                            r.Skipped++;
+                            _job.Log("Übersprungen (Ordner-Verknüpfung): " + s);
+                            continue;
+                        }
+                        if (Excluded(s, exclude)) continue;
+                        stack.Push(new KeyValuePair<string, string>(s, d));
+                        continue;
+                    }
+                    if (Ignore(e.Name, sdir == src)) continue;
+                    if (Paths.IsLink(s, e.Attributes))
+                    {
+                        r.Skipped++;
+                        _job.Log("Übersprungen (Datei-Verknüpfung): " + s);
+                        continue;
+                    }
+                    if (IsCloudOnly(e.Attributes))
+                    {
+                        r.Cloud++;
+                        _job.Log("Nur in OneDrive, nicht heruntergeladen: " + s);
+                        continue;
+                    }
+                    var fi = e as FileInfo;
+                    if (fi == null) continue;
+                    if (Filter != null && Filter.Excludes(e.Name, fi.Length))
+                    {
+                        r.Excluded++;
+                        if (++_excludedLogged <= 200) _job.Log("Ausgeschlossen: " + s);
+                        else if (_excludedLogged == 201) _job.Log("Weitere ausgeschlossene Dateien werden nicht einzeln aufgeführt.");
+                        continue;
+                    }
+                    CopyFile(fi, s, d, r);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Einzelne Datei kopieren (auch für Browser- und Einstellungsdateien). Die Kopie entsteht unter einem zufälligen Namen
+        /// im Zielordner (CreateNew) und ersetzt die vorhandene Datei erst, wenn sie vollständig ist (File.Replace). Schlägt
+        /// etwas fehl, bleibt die bisherige Datei unverändert.
+        /// </summary>
+        public bool CopyFile(FileInfo fi, string s, string d, CopyResult r)
+        {
+            _job.Current = s;
+            long len = fi.Length, done = 0;
+            string tmp = null;
+            try
+            {
+                if (Paths.IsLink(s, fi.Attributes))
+                {
+                    r.Skipped++;
+                    _job.Log("Übersprungen (Datei-Verknüpfung): " + s);
+                    _job.AddBytes(len);
+                    _job.AddFiles(1);
+                    return false;
+                }
+                string dir = Path.GetDirectoryName(d), link;
+                if (!DirSafe(Path.GetDirectoryName(s), out link) || !DirSafe(dir, out link) || Paths.IsLink(d))
+                {
+                    r.Failed++;
+                    _job.Error("Nicht kopiert: „" + (link ?? d) + "“ ist eine Verknüpfung.");
+                    _job.AddBytes(len);
+                    _job.AddFiles(1);
+                    return false;
+                }
+                var target = new FileInfo(LongPath.L(d));
+                if (target.Exists)
+                {
+                    bool sameStamp = target.Length == len && Math.Abs((target.LastWriteTimeUtc - fi.LastWriteTimeUtc).TotalSeconds) <= 2;
+                    if (sameStamp && SameContent(s, d))
+                    {
+                        r.Same++;
+                        _job.AddBytes(len);
+                        _job.AddFiles(1);
+                        return true;
+                    }
+                    if (OnlyNewer && target.LastWriteTimeUtc > fi.LastWriteTimeUtc.AddSeconds(2))
+                    {
+                        r.Skipped++;
+                        _job.Log("Im Ziel neuer, nicht ersetzt: " + d);
+                        _job.AddBytes(len);
+                        _job.AddFiles(1);
+                        return true;
+                    }
+                }
+                tmp = Path.Combine(dir, "~" + Guid.NewGuid().ToString("N") + PartSuffix);
+                using (var input = new FileStream(LongPath.L(s), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan))
+                using (var output = new FileStream(LongPath.L(tmp), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16))
+                {
+                    var buf = new byte[1 << 20];
+                    int n;
+                    while ((n = input.Read(buf, 0, buf.Length)) > 0)
+                    {
+                        _job.Token.ThrowIfCancellationRequested();
+                        output.Write(buf, 0, n);
+                        done += n;
+                        _job.AddBytes(n);
+                    }
+                    output.Flush(true);
+                }
+                File.SetCreationTimeUtc(LongPath.L(tmp), fi.CreationTimeUtc);
+                File.SetLastWriteTimeUtc(LongPath.L(tmp), fi.LastWriteTimeUtc);
+                if (File.Exists(LongPath.L(d)))
+                {
+                    var old = File.GetAttributes(LongPath.L(d));
+                    if ((old & FileAttributes.ReadOnly) != 0) File.SetAttributes(LongPath.L(d), old & ~FileAttributes.ReadOnly);
+                    try { File.Replace(LongPath.L(tmp), LongPath.L(d), null, true); }
+                    catch
+                    {
+                        if ((old & FileAttributes.ReadOnly) != 0) { try { File.SetAttributes(LongPath.L(d), old); } catch { } }
+                        throw;
+                    }
+                }
+                else File.Move(LongPath.L(tmp), LongPath.L(d));
+                tmp = null;
+                var keep = fi.Attributes & (FileAttributes.ReadOnly | FileAttributes.Hidden);
+                if (keep != 0) File.SetAttributes(LongPath.L(d), keep);
+                r.Copied++;
+                r.Bytes += done;
+                _job.AddBytes(len - done); // Datei hat sich seit der Messung geändert: Fortschritt angleichen
+                _job.AddFiles(1);
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                if (tmp != null) TryDelete(tmp);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                if (tmp != null) TryDelete(tmp);
+                r.Failed++;
+                _job.Error(s + " – " + ex.Message);
+                _job.AddBytes(len - done);
+                _job.AddFiles(1);
+                return false;
+            }
+        }
+
+        /// <summary>Gleicher Inhalt? (nur aufgerufen, wenn Größe und Änderungszeit schon übereinstimmen)</summary>
+        private bool SameContent(string a, string b)
+        {
+            try
+            {
+                using (var x = new FileStream(LongPath.L(a), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan))
+                using (var y = new FileStream(LongPath.L(b), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan))
+                {
+                    if (x.Length != y.Length) return false;
+                    var bx = new byte[1 << 20];
+                    var by = new byte[1 << 20];
+                    while (true)
+                    {
+                        _job.Token.ThrowIfCancellationRequested();
+                        int nx = ReadFull(x, bx), ny = ReadFull(y, by);
+                        if (nx != ny) return false;
+                        if (nx == 0) return true;
+                        for (int i = 0; i < nx; i++) if (bx[i] != by[i]) return false;
+                    }
+                }
+            }
+            catch (OperationCanceledException) { throw; }
+            catch { return false; }
+        }
+
+        private static int ReadFull(Stream st, byte[] buf)
+        {
+            int n = 0, r;
+            while (n < buf.Length && (r = st.Read(buf, n, buf.Length - n)) > 0) n += r;
+            return n;
+        }
+
+        /// <summary>
+        /// Vorschau fürs Wiederherstellen: Wie viele Dateien aus src gibt es in dst schon, und wie viele davon sind dort
+        /// neuer (würden mit „nur neuere ersetzen“ nicht überschrieben)?
+        /// </summary>
+        public static void Compare(string src, string dst, CopyFilter filter, CancellationToken token, out int total, out int existing, out int newerInTarget)
+        {
+            total = existing = newerInTarget = 0;
+            var stack = new Stack<KeyValuePair<string, string>>();
+            stack.Push(new KeyValuePair<string, string>(src, dst));
+            while (stack.Count > 0)
+            {
+                token.ThrowIfCancellationRequested();
+                var pair = stack.Pop();
+                List<FileSystemInfo> entries;
+                try { entries = List(pair.Key); }
+                catch { continue; }
+                foreach (var e in entries)
+                {
+                    string d = Path.Combine(pair.Value, e.Name);
+                    if ((e.Attributes & FileAttributes.Directory) != 0)
+                    {
+                        if (!Paths.IsLink(Path.Combine(pair.Key, e.Name), e.Attributes)) stack.Push(new KeyValuePair<string, string>(Path.Combine(pair.Key, e.Name), d));
+                        continue;
+                    }
+                    if (Ignore(e.Name, pair.Key == src) || Paths.IsLink(Path.Combine(pair.Key, e.Name), e.Attributes)) continue;
+                    var fi = e as FileInfo;
+                    if (fi == null || (filter != null && filter.Excludes(e.Name, fi.Length))) continue;
+                    total++;
+                    try
+                    {
+                        var t = new FileInfo(LongPath.L(d));
+                        if (!t.Exists) continue;
+                        existing++;
+                        if (t.LastWriteTimeUtc > fi.LastWriteTimeUtc.AddSeconds(2)) newerInTarget++;
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        public static void TryDelete(string path)
+        {
+            try { if (File.Exists(LongPath.L(path))) File.Delete(LongPath.L(path)); }
+            catch { }
+        }
+    }
+}

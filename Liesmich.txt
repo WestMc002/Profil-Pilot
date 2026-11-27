@@ -1,0 +1,262 @@
+Profil Pilot
+============
+
+Profil Pilot sichert die Daten des angemeldeten Benutzers in einen Ordner und
+übernimmt sie in ein neues Benutzerprofil – z. B. wenn der Rechner in eine neue
+Domäne kommt und der Benutzer dort ein neues Konto bekommt.
+
+Autor: Günther Schoder · www.westmc002.de
+
+
+Ablauf
+------
+
+1. Im alten Profil anmelden, Profil Pilot starten.
+   Seite „Vor dem Umzug“: Passwörter aus den Browsern exportieren.
+   Seite „Sichern“: Einträge wählen, Zielordner wählen (USB-Datenträger,
+   zweite Partition oder Netzlaufwerk), „Sichern“.
+   Im Zielordner entsteht ein Ordner „<Benutzer> JJJJ-MM-TT HHMM“.
+
+2. Rechner in die neue Domäne aufnehmen und mit dem neuen Konto anmelden.
+
+3. Profil Pilot starten, Seite „Wiederherstellen“, den Sicherungsordner wählen,
+   „Wiederherstellen“. Liegt die Sicherung neben Profil Pilot (z. B. auf dem
+   USB-Stick) und heißt der Benutzer gleich, wählt Profil Pilot sie von selbst aus.
+   Am besten wiederherstellen, bevor Office und die Browser zum ersten Mal laufen.
+   Ausnahme Firefox: einmal starten und wieder beenden, damit es ein Profil gibt.
+
+4. Passwörter im Browser importieren, die Exportdatei löschen, einmal ab- und
+   wieder anmelden.
+
+
+Was gesichert wird
+------------------
+
+Persönliche Ordner: Desktop, Dokumente, Downloads, Bilder, Musik, Videos
+  - auch wenn sie umgeleitet sind (z. B. nach OneDrive)
+  - Dateien, die nur in OneDrive liegen, werden nicht heruntergeladen
+  - liegen Ordner in OneDrive, weist Profil Pilot darauf hin; sie lassen sich mit
+    einem Klick abwählen, weil OneDrive sie im neuen Profil ohnehin wieder holt
+  - Ordner-Verknüpfungen werden nicht verfolgt
+  - liegt ein Ordner in einem anderen (z. B. Downloads in Dokumente), wird er nur
+    einmal gesichert
+
+Browser-Lesezeichen
+  - Google Chrome und Microsoft Edge: alle Profile; zusätzlich je eine HTML-Datei
+    im Ordner „Browser“ der Sicherung, die sich in jeden Browser importieren lässt
+  - Mozilla Firefox: Lesezeichen und Verlauf (places.sqlite) aller Profile; hat
+    das neue Konto noch kein Firefox-Profil, legt Profil Pilot eines an
+
+Office und Outlook: Outlook-Signaturen, Office-Vorlagen (z. B. Normal.dotm),
+  Benutzerwörterbücher
+  - Outlook-Datendateien (.pst) im ganzen Profil (außerhalb der persönlichen
+    Ordner); beim Wiederherstellen kommen sie an dieselbe Stelle im neuen Profil
+  - Autovervollständigung von Outlook (Stream_Autocomplete aus dem RoamCache);
+    Outlook muss dafür im neuen Profil einmal gelaufen sein
+
+Kurznotizen (Sticky Notes) und Schnellzugriff des Explorers
+
+Weitere Ordner: eigene Ordner (z. B. C:\Daten) lassen sich auf der Seite
+  „Sichern“ hinzufügen. Liegen sie im Profil, kommen sie an dieselbe Stelle im
+  neuen Profil. Beim Wiederherstellen sind sie nie vorausgewählt; die Ziele
+  werden vor dem Start noch einmal zur Bestätigung angezeigt. Ordner in AppData,
+  versteckte Punkt-Ordner, Systemordner und Laufwerkswurzeln sind als Ziel
+  gesperrt.
+
+Ausschlüsse: Dateimuster (z. B. *.iso; *.tmp) und eine Höchstgröße je Datei.
+
+Windows-Einstellungen: Netzlaufwerke, Netzwerkdrucker samt Standarddrucker,
+  Desktop-Hintergrund
+
+
+Was nicht gesichert wird
+------------------------
+
+- Passwörter der Browser. Die Browser verschlüsseln sie mit dem Windows-Konto; im
+  neuen Konto wären kopierte Dateien nicht lesbar. Deshalb über die Export- und
+  Importfunktion des Browsers übernehmen (Seite „Vor dem Umzug“) oder über die
+  Synchronisierung mit dem Google- bzw. Microsoft-Konto.
+  Die Exportdatei ist nicht verschlüsselt: nach dem Import löschen.
+- Programme, Lizenzen, Taskleiste, Startmenü, Zertifikate
+- Outlook-Datendateien (.pst) außerhalb des Profils (z. B. auf D:)
+
+
+Wiederherstellen
+----------------
+
+- Vorhandene Dateien im neuen Profil werden standardmäßig nur ersetzt, wenn die
+  Datei in der Sicherung neuer ist (Optionen). Was im neuen Profil schon geändert
+  wurde, bleibt so erhalten.
+- Lesezeichen der Browser werden immer übernommen. Die bisherige Datei des neuen
+  Profils bleibt als „… .vor-Profil-Pilot“ erhalten.
+- Vorschau: Nach der Wahl der Sicherung zeigt Profil Pilot je Eintrag, wie viele
+  Dateien es im neuen Profil schon gibt und wie viele dort neuer sind.
+- Netzlaufwerke und Drucker sind nicht vorausgewählt. Die Server stehen in der
+  Liste; vor dem Verbinden fragt Profil Pilot nach (Windows meldet sich dort mit
+  dem eigenen Konto an). Verbunden wird nur mit den bestätigten Servern.
+- Netzlaufwerke werden nur verbunden, wenn der Laufwerksbuchstabe frei ist.
+- Netzwerkdrucker kommen samt Treiber vom Druckserver. Verlangt Windows dafür
+  Administratorrechte, steht ein Hinweis im Protokoll.
+
+
+Protokolle
+----------
+
+Jeder Lauf schreibt ein Protokoll in den Sicherungsordner („Protokoll Sichern.txt“
+bzw. „Protokoll Wiederherstellen.txt“) und nach
+%LOCALAPPDATA%\Profil Pilot\Protokolle (Einstellungen › Protokolle öffnen).
+
+Dazu kommt ein Umzugsbericht als HTML-Datei („Umzugsbericht Sichern.html“ bzw.
+„Umzugsbericht Wiederherstellen.html“): was übertragen wurde, Hinweise, Fehler
+und was danach noch zu tun ist – zum Ausdrucken oder für den Kunden.
+
+Ist das Ziel der Sicherung nicht mit BitLocker verschlüsselt, weist Profil Pilot
+darauf hin (z. B. bei einem USB-Stick).
+
+
+Technik
+-------
+
+- Kopiermodus läuft ohne Administratorrechte, als angemeldeter Benutzer
+- Lange Pfade (über 260 Zeichen) werden unterstützt
+- Jede Datei wird erst unter einem zufälligen Namen („~… .profilpilot-teil“)
+  vollständig geschrieben und ersetzt die vorhandene Datei erst danach. Schlägt
+  etwas fehl, bleibt die bisherige Datei unverändert.
+- Zusammengehörige Dateien (Firefox-Datenbank, Kurznotizen) werden erst alle
+  bereitgestellt und dann gemeinsam getauscht; bei einem Fehler wird
+  zurückgerollt. Die bisherigen Dateien bleiben als „… .vor-Profil-Pilot“.
+  Beim Sichern hält Profil Pilot fest, welche Dateien des Satzes vorhanden waren
+  („Dateisatz.txt“); fehlt beim Wiederherstellen eine davon, bleibt alles, wie
+  es ist.
+- Gleiche Größe und Änderungszeit reichen nicht: Profil Pilot vergleicht dann
+  den Inhalt, bevor eine Datei als „schon vorhanden“ gilt.
+- Verknüpfungen (symbolische Links, Junctions) werden weder in der Quelle
+  verfolgt noch im Ziel beschrieben – geprüft wird jeder Teil des Pfads ab dem
+  Laufwerk. Führt ein Ordner über eine Verknüpfung, wird er übersprungen (steht
+  im Protokoll). Dateien und Ordner, die OneDrive verwaltet, gelten nicht als
+  Verknüpfung. Bewusst offen: Zwischen Prüfung und Schreiben bleibt ein kurzer
+  Moment; der Kopiermodus läuft aber ohne Administratorrechte, also nur mit den
+  Rechten des angemeldeten Benutzers.
+- Die Sicherung ist nicht verschlüsselt. Liegt sie im Netzwerk oder auf einem
+  Laufwerk ohne BitLocker, weist Profil Pilot vor dem Start darauf hin.
+- Einstellungen: %LOCALAPPDATA%\Profil Pilot\Einstellungen.ini
+
+
+Komplettes Profil (USMT)
+------------------------
+
+Statt nur der Daten zieht diese Seite das ganze Profil samt Einstellungen von
+Windows und Programmen um. Dafür nutzt Profil Pilot das User State Migration Tool
+(USMT) von Microsoft.
+
+USMT wird nicht mitgeliefert (es gehört Microsoft). Zwei Wege:
+  - „USMT von Microsoft installieren“ (mit Administratorrechten und Internet):
+    Profil Pilot lädt den Installer des Windows ADK direkt bei Microsoft, prüft
+    die Signatur und installiert daraus nur USMT. Es gelten die Lizenzbedingungen
+    von Microsoft. Entfernen: Einstellungen › Apps › „Windows Assessment and
+    Deployment Kit“.
+  - „Neben Profil Pilot speichern“: Ist auf dem PC ein Windows ADK installiert,
+    kopiert Profil Pilot USMT in den Ordner „USMT“ neben sich (z. B. auf den
+    USB-Stick). So einmal auf dem eigenen PC einrichten und danach überall
+    ohne Installation nutzen.
+
+USMT braucht Administratorrechte. „Als Administrator neu starten“ startet Profil
+Pilot neu; Windows fragt nach Zustimmung bzw. einem Administratorkonto.
+
+Ablauf beim Domänenwechsel auf demselben PC:
+  1. In der alten Domäne: Profil wählen, Speicherort (Vorschlag C:\USMT-Speicher),
+     „Profil sichern“. Mit Hardlinks bleiben die Dateien, wo sie sind; das dauert
+     nur Minuten und braucht kaum Platz.
+  2. PC in die neue Domäne aufnehmen. Mit einem Administratorkonto anmelden
+     (nicht mit dem neuen Konto des Benutzers!), Profil Pilot als Administrator
+     starten, neues Konto eintragen (NEUEDOMAENE\benutzer), „Konto prüfen“,
+     „Profil wiederherstellen“.
+  3. Benutzer meldet sich mit dem neuen Konto an. Ist alles da: „Speicher löschen“.
+
+Für einen anderen PC: Hardlinks ausschalten und eine externe Festplatte als
+Speicherort wählen. Dann:
+  - prüft Profil Pilot vorher, ob genug Platz frei ist,
+  - lässt sich die Sicherung mit einem Kennwort verschlüsseln (AES-256); beim
+    Wiederherstellen wird das Kennwort abgefragt. Ohne Kennwort keine
+    Wiederherstellung – gut aufbewahren,
+  - prüft UsmtUtils die fertige Sicherung (/verify).
+
+„Umfang festlegen …“: USMT ermittelt, welche Programme und Windows-Einstellungen
+es auf diesem PC kennt (Config.xml). Einzelne Bereiche lassen sich abwählen. Die
+Auswahl liegt im Speicherort und gilt auch beim Wiederherstellen.
+
+Sicherheit:
+  - Vor jedem Lauf kopiert Profil Pilot USMT in einen neuen Ordner unter
+    %ProgramData%, den nur Administratoren ändern können, prüft dort jede .exe und
+    .dll auf eine gültige Signatur von Microsoft und startet nur diese Kopie.
+  - Die Regeldateien MigApp.xml und MigDocs.xml tragen keine Signatur. Profil
+    Pilot nimmt sie nur aus einem durchgehend geschützten Ordner (z. B. Windows
+    ADK unter „Programme“) oder wenn ihre Prüfsumme einer bekannten
+    Microsoft-Fassung entspricht. Liegt USMT z. B. auf einem USB-Stick und ist
+    die Fassung nicht bekannt, bitte „USMT von Microsoft installieren“ nutzen.
+  - Den Speicherort legt Profil Pilot so an, dass nur Administratoren und SYSTEM
+    darauf zugreifen können. Ein vorhandener Speicherort wird vor jedem Lauf
+    vollständig geprüft (jeder Ordner und jede Datei, keine Verknüpfungen); bei
+    Hardlinks gelten die Dateien des alten Profils als Daten. Ordner, die normale
+    Benutzer ändern können, verwendet Profil Pilot nicht.
+  - Datenträger ohne Rechteverwaltung (exFAT, FAT32) nur nach Rückfrage. Zum
+    Wiederherstellen kopiert Profil Pilot die Sicherung von dort zuerst in den
+    geschützten Arbeitsordner und prüft sie (dafür muss auf dem Systemlaufwerk
+    genug Platz sein).
+  - Informationen und Config.xml im Speicherort werden neu angelegt und dann in
+    einem Schritt ersetzt; Config.xml übergibt Profil Pilot USMT aus dem
+    geschützten Arbeitsordner.
+  - USMT-Protokolle schreibt Profil Pilot nicht in den Speicherort, sondern nach
+    %ProgramData%\Profil Pilot Protokolle (USMT). Lesen und schreiben dürfen dort
+    nur Administratoren und SYSTEM, denn die Protokolle nennen Konten und Pfade.
+    „USMT-Protokolle“ öffnet sie im Editor.
+  - Einen Speicherort, den normale Benutzer ändern können, löscht Profil Pilot
+    nicht mit Administratorrechten.
+  - Das Kennwort steht nie in der Befehlszeile oder im Protokoll; USMT bekommt es
+    über eine Schlüsseldatei im geschützten Arbeitsordner, die danach gelöscht wird.
+  - Eine Config.xml aus dem Speicherort wird vor der Verwendung bereinigt: nur
+    die Auswahl der Bereiche bleibt (keine Änderungen an Gruppenmitgliedschaften).
+
+
+Updates
+-------
+
+Kurz nach jedem Start wird still auf GitHub nach einer neuen Version geprüft
+(ca. 15 s danach); bleibt Profil Pilot offen, wird alle 6 Stunden nachgesehen
+(höchstens einmal in 20 Stunden). Gibt es eine neue Version, erscheint oben eine
+Hinweisleiste: „Jetzt aktualisieren“ lädt das ZIP, beendet Profil Pilot, ersetzt
+EXE und Liesmich und startet neu (Einstellungen und Sicherungen bleiben erhalten;
+Programmordner ohne Schreibrechte: Abfrage nach Administratorrechten).
+„Release-Seite“ öffnet GitHub, „Später“ blendet den Hinweis aus.
+
+Info-Fenster (Klick auf die Version): Stand der letzten Prüfung, „Jetzt prüfen“
+(bei neuer Version „Aktualisieren“), „Automatisch prüfen“ und „Automatisch
+aktualisieren“.
+
+„Automatisch aktualisieren“ (Standard aus, nur zusammen mit „Automatisch
+prüfen“): Findet die automatische Prüfung eine neue Version, wird sie ohne
+Rückfrage installiert und Profil Pilot startet neu. Läuft gerade eine Sicherung
+oder Wiederherstellung oder ist ein Dialog offen, wartet es und versucht es alle
+5 Minuten erneut. Liegt Profil Pilot unter „Programme“, fragt Windows bei jedem
+Update nach Administratorrechten.
+
+Signatur: Jedes Release enthält neben dem ZIP ein vom Herausgeber signiertes
+Manifest mit der Prüfsumme. Profil Pilot installiert ein Update nur, wenn diese
+Signatur gültig ist; sonst bietet es nur die Release-Seite an.
+
+Läuft Profil Pilot gerade mit Administratorrechten (Seite „Komplettes Profil“),
+wird nicht aktualisiert – bitte normal starten. Wurde ein Update unterbrochen
+(z. B. Absturz oder Stromausfall), bietet „Jetzt aktualisieren“ an, die
+vorherige Version wiederherzustellen. Technisches dazu steht im Fehlerprotokoll
+(Einstellungen › Fehlerprotokoll).
+
+Abgefragt wird nur die öffentliche Release-Liste (api.github.com), ohne
+Anmeldung und ohne persönliche Daten. Im Projektordner (mit Erstellen.bat) wird
+nicht automatisch ersetzt.
+
+
+Lizenz
+------
+
+GNU General Public License v3.0 oder später.
+© 2026 Günther Schoder
