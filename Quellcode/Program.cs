@@ -62,6 +62,24 @@ namespace ProfilPilot
                 args = new string[0];
             }
 
+            // "--aktualisieren <Prozess-ID> [/tray]": Profil Pilot lief mit Administratorrechten und hat sich für das Update mit
+            // normalen Rechten neu gestartet – nach dem bestätigten Ende der alten Instanz (Prozess-ID) ohne weitere Rückfrage
+            // aktualisieren (löst nie einen weiteren Neustart aus). Ohne gültige Prozess-ID wird nicht installiert.
+            // /tray wird angenommen, Profil Pilot hat aber keinen Infobereich.
+            if (args.Length >= 1 && args.Length <= 3 && string.Equals(args[0], "--aktualisieren", StringComparison.OrdinalIgnoreCase))
+            {
+                int pid = 0;
+                int next = 1;
+                if (args.Length >= 2 && int.TryParse(args[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out pid)) next = 2;
+                bool tray = args.Length == next + 1 && args[next].Equals("/tray", StringComparison.OrdinalIgnoreCase);
+                if (args.Length == next || tray)
+                {
+                    MainForm.InstallNow = true;
+                    MainForm.InstallNowWaitFor = pid;
+                }
+                args = new string[0];
+            }
+
             // „--usmt <SID>“: Neustart mit Administratorrechten für die Seite „Komplettes Profil (USMT)“
             string usmtSid = null;
             if (args.Length == 2 && string.Equals(args[0], "--usmt", StringComparison.OrdinalIgnoreCase))
@@ -69,21 +87,39 @@ namespace ProfilPilot
 
             // Nur ein Fenster je Benutzer: ein zweiter Start holt das laufende Fenster nach vorne.
             // Beim Neustart mit Administratorrechten kurz warten, bis das bisherige Fenster zu ist.
+            // Hat eine Instanz mit Administratorrechten die Sperre angelegt, kann eine normale Instanz sie nicht öffnen
+            // (UnauthorizedAccessException, noch bevor gewartet wird). Bei einem Neustart („--aktualisieren“, „--nach-update“)
+            // deshalb alle 200 ms erneut versuchen, höchstens 10 s, danach kein Start und ein Eintrag im Fehlerprotokoll;
+            // ohne Neustart still beenden (globale Vorgabe vom 28.11.2026, Referenz: WindowGrid ab 1.73).
             bool first = false;
-            try
+            bool restart = MainForm.AfterUpdate || MainForm.InstallNow;
+            var waited = Stopwatch.StartNew();
+            while (true)
             {
-                _instance = new Mutex(true, "Local\\ProfilPilot.Fenster", out first);
-                if (!first && (usmtSid != null || MainForm.AfterUpdate))
+                try
                 {
-                    // Neustart (Adminrechte bzw. nach dem Update): kurz warten, bis die alte Instanz ganz beendet ist
-                    try { first = _instance.WaitOne(15000); }
-                    catch (AbandonedMutexException) { first = true; }
+                    _instance = new Mutex(true, "Local\\ProfilPilot.Fenster", out first);
+                    if (!first && (usmtSid != null || restart))
+                    {
+                        // Neustart (Adminrechte, nach dem Update bzw. für das Update): kurz warten, bis die alte Instanz ganz beendet ist
+                        try { first = _instance.WaitOne(15000); }
+                        catch (AbandonedMutexException) { first = true; }
+                    }
+                    break;
                 }
-            }
-            catch (UnauthorizedAccessException)
-            {
-                // anderes Konto (Zustimmung mit einem anderen Administratorkonto): Mutex des Benutzers nicht zugänglich
-                first = usmtSid != null;
+                catch (UnauthorizedAccessException)
+                {
+                    // anderes Konto (Zustimmung mit einem anderen Administratorkonto): Mutex des Benutzers nicht zugänglich
+                    if (usmtSid != null) { first = true; break; }
+                    // Sperre einer Instanz mit Administratorrechten
+                    if (!restart) { first = false; break; }
+                    if (waited.ElapsedMilliseconds >= 10000)
+                    {
+                        ErrorLog.Add("Profil Pilot", "Nicht neu gestartet: Eine Instanz mit Administratorrechten hält nach 10 Sekunden noch die Einzelinstanz-Sperre.");
+                        return 0;
+                    }
+                    Thread.Sleep(200);
+                }
             }
             if (!first)
             {

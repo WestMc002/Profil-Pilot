@@ -27,6 +27,12 @@ namespace ProfilPilot
         {
             job.Phase = "Vorbereiten";
             job.Log("Profil Pilot " + AppInfo.Version + " – Sichern");
+            if (Usmt.IsElevated)
+            {
+                // der Kopiermodus läuft nur ohne Administratorrechte (Pfade und Programme aus dem Benutzerprofil)
+                job.Error("Profil Pilot läuft gerade mit Administratorrechten. Bitte normal starten und dann sichern.");
+                return;
+            }
             job.Log("Benutzer: " + CurrentUser.Name + " auf " + Environment.MachineName);
             if (filter != null && !filter.IsEmpty) job.Log("Ausgeschlossen werden: " + filter.Describe());
             var personal = items.Where(i => i.Kind == ItemKind.Folder && !i.Extra && !string.IsNullOrEmpty(i.Source)).Select(i => i.Source).ToList();
@@ -162,7 +168,7 @@ namespace ProfilPilot
                             if (copier.CopyFile(fi, src, Path.Combine(store, name), r)) n++;
                         }
                         if (n == 0) { job.Log("Nicht vorhanden – übersprungen."); job.Skipped = true; job.Note = "nicht vorhanden"; return; }
-                        WriteSet(store, present, job);
+                        WriteSet(store, it.FileNames, present, job);
                         m.Set(it.Id, n, r.Bytes);
                         job.Note = Paths.Size(r.Bytes);
                         return;
@@ -214,7 +220,7 @@ namespace ProfilPilot
                                 present.Add(f);
                                 copier.CopyFile(fi, src, Path.Combine(dir, f), r);
                             }
-                            WriteSet(dir, present, job);
+                            WriteSet(dir, Browsers.FirefoxFiles, present, job);
                             job.Log("Profil „" + Path.GetFileName(p) + "“ gesichert" + (Paths.Same(p, def) ? " (Standardprofil)" : ""));
                         }
                         if (def != null) m.FirefoxDefault = Path.GetFileName(def);
@@ -297,6 +303,11 @@ namespace ProfilPilot
             job.Folder = folder;
             job.Phase = "Vorbereiten";
             job.Log("Profil Pilot " + AppInfo.Version + " – Wiederherstellen");
+            if (Usmt.IsElevated)
+            {
+                job.Error("Profil Pilot läuft gerade mit Administratorrechten. Bitte normal starten und dann wiederherstellen.");
+                return;
+            }
             job.Log("Sicherung: " + folder);
             job.Log("Gesichert von " + m.User + " auf " + m.Computer + " am " + m.Date.ToString("dd.MM.yyyy HH:mm"));
             job.Log("Ziel: " + CurrentUser.Name + " (" + CurrentUser.Profile + ")");
@@ -406,8 +417,10 @@ namespace ProfilPilot
                             sources.Add(fi.Exists && fi.Length <= 256L * 1024 * 1024 && !Paths.IsLink(src, fi.Attributes) ? src : null);
                         }
                         if (sources[0] == null) { job.Warn(it.Name + ": „" + it.FileNames[0] + "“ fehlt in der Sicherung – nichts geändert."); return; }
-                        string incomplete = SetProblem(store, it.FileNames, sources);
+                        string note;
+                        string incomplete = SetProblem(store, it.FileNames, sources, m.Format, out note);
                         if (incomplete != null) { job.Warn(it.Name + ": " + incomplete + " – nichts geändert."); return; }
+                        if (note != null) job.Warn(it.Name + ": " + note);
                         Directory.CreateDirectory(it.Source);
                         if (ReplaceSet(copier, r, job, it.Source, sources, it.FileNames, null))
                             job.Note = Paths.Count(sources.Count(x => x != null), "Datei", "Dateien") + " übernommen";
@@ -495,8 +508,10 @@ namespace ProfilPilot
                             sources.Add(fi.Exists && !Paths.IsLink(src, fi.Attributes) ? src : null);
                         }
                         if (sources[0] == null) { job.Warn("places.sqlite fehlt in der Sicherung – nichts geändert."); return; }
-                        string incomplete = SetProblem(srcDir, Browsers.FirefoxFiles, sources);
+                        string note;
+                        string incomplete = SetProblem(srcDir, Browsers.FirefoxFiles, sources, m.Format, out note);
                         if (incomplete != null) { job.Warn("Firefox: " + incomplete + " – nichts geändert."); return; }
+                        if (note != null) job.Warn("Firefox: " + note);
                         if (!ReplaceSet(copier, r, job, target, sources, Browsers.FirefoxFiles, new[] { "places.sqlite-shm", "favicons.sqlite-shm" })) return;
                         job.Log("Lesezeichen in das Profil „" + Path.GetFileName(target) + "“ übernommen");
                         job.Note = "übernommen";
@@ -613,47 +628,97 @@ namespace ProfilPilot
         {
             var fi = new FileInfo(LongPath.L(path));
             if (!fi.Exists) return new string[0];
-            if (fi.Length > 64 * 1024 || (fi.Attributes & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException(Path.GetFileName(path) + " ist ungültig.");
-            return File.ReadAllLines(LongPath.L(path), Encoding.UTF8);
+            if ((fi.Attributes & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException(Path.GetFileName(path) + " ist ungültig.");
+            // ein Öffnen, Grenze beim Lesen
+            var lines = SafeIo.ReadLines(LongPath.L(path), 64 * 1024, Encoding.UTF8);
+            if (lines == null) throw new InvalidDataException(Path.GetFileName(path) + " ist ungültig.");
+            return lines;
         }
 
         /// <summary>Vorhandene Datei im neuen Profil umbenennen statt überschreiben (… .vor-Profil-Pilot).</summary>
         private const string SetFile = "Dateisatz.txt";
 
+        /// <summary>Erste Zeile der Dateiliste ab Format 3; danach je Datei des Satzes „+Name“ (gesichert) oder „-Name“ (gab es nicht).</summary>
+        private const string SetHeader = "Profil Pilot Dateisatz 2";
+
         /// <summary>
         /// Beim Sichern festhalten, welche Dateien eines zusammengehörigen Satzes (z. B. Datenbank mit -wal) vorhanden
-        /// waren. Beim Wiederherstellen muss genau dieser Satz vollständig in der Sicherung liegen.
+        /// waren – für jede erwartete Datei ausdrücklich ja oder nein. Beim Wiederherstellen muss die Sicherung genau dazu passen.
         /// </summary>
-        private static void WriteSet(string dir, List<string> names, Job job)
+        private static void WriteSet(string dir, IList<string> names, ICollection<string> present, Job job)
         {
-            try { File.WriteAllText(LongPath.L(Path.Combine(dir, SetFile)), string.Join("\r\n", names) + "\r\n", new UTF8Encoding(false)); }
-            catch (Exception ex) { job.Warn("Dateiliste nicht geschrieben: " + ex.Message); }
+            var sb = new StringBuilder(SetHeader + "\r\n");
+            foreach (string name in names)
+                sb.Append(present.Contains(name, StringComparer.OrdinalIgnoreCase) ? '+' : '-').Append(name).Append("\r\n");
+            try { File.WriteAllText(LongPath.L(Path.Combine(dir, SetFile)), sb.ToString(), new UTF8Encoding(false)); }
+            catch (Exception ex) { job.Error("Dateiliste nicht geschrieben – dieser Eintrag lässt sich nicht wiederherstellen: " + ex.Message); }
         }
 
         /// <summary>
-        /// Ist der Dateisatz in der Sicherung vollständig? null = ja. Ohne Dateiliste (Sicherung einer älteren Version)
-        /// gilt nur die Hauptdatei als Pflicht. sources[i] ist null, wenn names[i] in der Sicherung fehlt oder nicht nutzbar ist.
+        /// Passt der Dateisatz in der Sicherung zur Dateiliste? null = ja. sources[i] ist null, wenn names[i] in der Sicherung
+        /// fehlt oder nicht nutzbar ist. Ab Format 3 muss die Liste jede erwartete Datei genau einmal mit Status nennen, die
+        /// Hauptdatei (names[0]) als gesichert; jede als gesichert genannte Datei muss da sein, und eine als nicht vorhanden
+        /// genannte darf nicht da sein. Format 2 (Liste Pflicht, nur Namen) und Format 1 (Liste freiwillig): Die Hauptdatei
+        /// und alle genannten Dateien müssen da sein; dass die Liste vollständig ist, lässt sich dann nicht belegen – note
+        /// sagt das im Protokoll.
         /// </summary>
-        private static string SetProblem(string dir, IList<string> names, IList<string> sources)
+        private static string SetProblem(string dir, IList<string> names, IList<string> sources, int format, out string note)
         {
+            note = null;
             string list = Path.Combine(dir, SetFile);
             try
             {
                 var fi = new FileInfo(LongPath.L(list));
-                if (!fi.Exists) return null;
-                if (fi.Length > 4096 || Paths.IsLink(list, fi.Attributes)) return "Dateiliste der Sicherung ungültig";
-                foreach (string raw in File.ReadAllLines(LongPath.L(list), Encoding.UTF8))
+                if (!fi.Exists)
                 {
-                    string name = raw.Trim().TrimStart('\uFEFF');
-                    if (name.Length == 0) continue;
-                    int i = -1;
-                    for (int k = 0; k < names.Count; k++) if (string.Equals(names[k], name, StringComparison.OrdinalIgnoreCase)) i = k;
-                    if (i < 0) return "Dateiliste der Sicherung ungültig";
-                    if (sources[i] == null) return "Sicherung unvollständig („" + names[i] + "“ fehlt)";
+                    if (format >= Manifest.FormatWithFileSets) return "Dateiliste der Sicherung fehlt (Sicherung unvollständig)";
+                    note = "Sicherung einer älteren Version ohne Dateiliste – nur die Hauptdatei ließ sich prüfen.";
+                    return null;
+                }
+                if (Paths.IsLink(list, fi.Attributes)) return "Dateiliste der Sicherung ungültig";
+                var raw = SafeIo.ReadLines(LongPath.L(list), 4096, Encoding.UTF8); // ein Öffnen, Grenze beim Lesen
+                if (raw == null) return "Dateiliste der Sicherung ungültig";
+                var lines = raw.Select(x => x.Trim().TrimStart('\uFEFF')).Where(x => x.Length > 0).ToList();
+                bool withState = lines.Count > 0 && lines[0] == SetHeader;
+                if (!withState)
+                {
+                    if (format >= Manifest.FormatWithSetState) return "Dateiliste der Sicherung ungültig";
+                    bool main = false;
+                    foreach (string name in lines)
+                    {
+                        int i = Index(names, name);
+                        if (i < 0) return "Dateiliste der Sicherung ungültig";
+                        if (sources[i] == null) return "Sicherung unvollständig („" + names[i] + "“ fehlt)";
+                        if (i == 0) main = true;
+                    }
+                    if (!main) return "Dateiliste der Sicherung ungültig (Hauptdatei „" + names[0] + "“ nicht aufgeführt)";
+                    note = "Sicherung einer früheren Version: Die Dateiliste nennt nur Namen, ob sie vollständig ist, lässt sich nicht belegen. " +
+                        "Hauptdatei und alle genannten Dateien sind vorhanden.";
+                    return null;
+                }
+                var state = new char[names.Count];
+                foreach (string line in lines.Skip(1))
+                {
+                    int i = line.Length > 1 && (line[0] == '+' || line[0] == '-') ? Index(names, line.Substring(1)) : -1;
+                    if (i < 0 || state[i] != '\0') return "Dateiliste der Sicherung ungültig";
+                    state[i] = line[0];
+                }
+                for (int i = 0; i < names.Count; i++)
+                {
+                    if (state[i] == '\0') return "Dateiliste der Sicherung unvollständig („" + names[i] + "“ nicht aufgeführt)";
+                    if (i == 0 && state[i] != '+') return "Dateiliste der Sicherung ungültig (Hauptdatei „" + names[0] + "“ nicht gesichert)";
+                    if (state[i] == '+' && sources[i] == null) return "Sicherung unvollständig („" + names[i] + "“ fehlt)";
+                    if (state[i] == '-' && sources[i] != null) return "Dateiliste widerspricht der Sicherung („" + names[i] + "“ liegt vor, war beim Sichern aber nicht vorhanden)";
                 }
                 return null;
             }
             catch { return "Dateiliste der Sicherung nicht lesbar"; }
+        }
+
+        private static int Index(IList<string> names, string name)
+        {
+            for (int k = 0; k < names.Count; k++) if (string.Equals(names[k], name, StringComparison.OrdinalIgnoreCase)) return k;
+            return -1;
         }
 
         /// <summary>Bisherige Datei umbenennen. Ergebnis: neuer Name oder null, wenn es die Datei nicht gab.</summary>
@@ -673,11 +738,24 @@ namespace ProfilPilot
         /// Zusammengehörige Dateien (z. B. Datenbank mit -wal) ersetzen: erst alle neuen Dateien vollständig neben die Ziele
         /// kopieren, dann die bisherigen beiseitelegen (bleiben als „… .vor-Profil-Pilot“ erhalten) und die neuen einsetzen.
         /// Schlägt ein Schritt fehl, wird alles zurückgerollt. sources[i] = Quelldatei oder null, names[i] = Name im Ziel;
-        /// alsoAside = weitere Zieldateien, die nur beiseitegelegt werden (z. B. -shm).
+        /// alsoAside = weitere Zieldateien, die nur beiseitegelegt werden (z. B. -shm). Der Zielordner bleibt während der
+        /// ganzen Übernahme einschließlich Rückrollen gesperrt (Paths.LockDir); die neuen Dateien entstehen unter
+        /// zufälligen Namen und werden erst am Ende eingesetzt.
         /// </summary>
         private static bool ReplaceSet(Copier copier, CopyResult r, Job job, string targetDir, IList<string> sources, IList<string> names, IEnumerable<string> alsoAside)
         {
-            if (Paths.IsLink(targetDir)) { job.Warn("„" + targetDir + "“ ist eine Verknüpfung – nichts geändert."); return false; }
+            string why;
+            using (var hold = Paths.LockDir(targetDir, null, out why))
+            {
+                if (hold == null) { job.Warn(why + " – nichts geändert."); return false; }
+                var previous = copier.HoldTarget(hold);
+                try { return ReplaceLocked(copier, r, job, hold.Path, sources, names, alsoAside); }
+                finally { copier.HoldTarget(previous); }
+            }
+        }
+
+        private static bool ReplaceLocked(Copier copier, CopyResult r, Job job, string targetDir, IList<string> sources, IList<string> names, IEnumerable<string> alsoAside)
+        {
             var staged = new List<KeyValuePair<string, string>>(); // bereitgestellt -> endgültig
             var moved = new List<KeyValuePair<string, string>>();  // bisher -> beiseite
             var placed = new List<string>();
@@ -689,9 +767,8 @@ namespace ProfilPilot
                 for (int i = 0; i < names.Count; i++)
                 {
                     if (sources[i] == null) continue;
-                    string final = Path.Combine(targetDir, names[i]), stage = final + Staged;
-                    if (Paths.IsLink(stage) || Paths.IsLink(final)) throw new IOException("„" + final + "“ ist eine Verknüpfung.");
-                    Copier.TryDelete(stage);
+                    string final = Path.Combine(targetDir, names[i]), stage = final + "." + Guid.NewGuid().ToString("N") + Staged;
+                    if (Paths.IsLink(final)) throw new IOException("„" + final + "“ ist eine Verknüpfung.");
                     if (!copier.CopyFile(new FileInfo(LongPath.L(sources[i])), sources[i], stage, scratch)) throw new IOException("Kopie von „" + names[i] + "“ fehlgeschlagen.");
                     staged.Add(new KeyValuePair<string, string>(stage, final));
                 }
@@ -712,28 +789,57 @@ namespace ProfilPilot
             }
             catch (OperationCanceledException)
             {
-                Rollback(staged, moved, placed, job);
+                var left = Rollback(staged, moved, placed, job);
+                if (left.Count > 0) job.Error("Abgebrochen; Zurückrollen unvollständig – " + string.Join("; ", left));
                 throw;
             }
             catch (Exception ex)
             {
-                Rollback(staged, moved, placed, job);
+                var left = Rollback(staged, moved, placed, job);
                 r.Failed++;
-                job.Error("Nicht übernommen, bisherige Dateien unverändert: " + ex.Message);
+                if (left.Count == 0) job.Error("Nicht übernommen, bisherige Dateien unverändert: " + ex.Message);
+                else job.Error("Nicht übernommen (" + ex.Message + "), und das Zurückrollen ist unvollständig – bitte von Hand zurückbenennen: " + string.Join("; ", left));
                 return false;
             }
             finally { copier.OnlyNewer = saved; }
         }
 
-        private static void Rollback(List<KeyValuePair<string, string>> staged, List<KeyValuePair<string, string>> moved, List<string> placed, Job job)
+        /// <summary>
+        /// Übernahme zurückrollen: neue Dateien entfernen, bisherige zurückbenennen. Ergebnis: was nicht wieder hergestellt
+        /// werden konnte (leer = alles wie vorher) – neue und vorbereitete Dateien, die noch im Ziel liegen, und bisherige Dateien, die noch
+        /// unter ihrem Ausweichnamen liegen, jeweils mit Pfad.
+        /// </summary>
+        private static List<string> Rollback(List<KeyValuePair<string, string>> staged, List<KeyValuePair<string, string>> moved, List<string> placed, Job job)
         {
-            foreach (string p in placed) Copier.TryDelete(p);
-            foreach (var x in staged) Copier.TryDelete(x.Key);
+            var left = new List<string>();
+            foreach (string p in placed)
+            {
+                try { if (File.Exists(LongPath.L(p))) File.Delete(LongPath.L(p)); }
+                catch (Exception ex)
+                {
+                    job.Error("Neue Datei nicht entfernt: " + p + " – " + ex.Message);
+                    left.Add("die neue Datei „" + p + "“ liegt noch im Ziel");
+                }
+            }
+            foreach (var x in staged)
+            {
+                try { if (File.Exists(LongPath.L(x.Key))) File.Delete(LongPath.L(x.Key)); }
+                catch (Exception ex)
+                {
+                    job.Error("Vorbereitete Datei nicht entfernt: " + x.Key + " – " + ex.Message);
+                    left.Add("die vorbereitete Datei „" + x.Key + "“ liegt noch im Ziel");
+                }
+            }
             foreach (var x in moved)
             {
                 try { File.Move(LongPath.L(x.Value), LongPath.L(x.Key)); }
-                catch (Exception ex) { job.Error("Zurückbenennen fehlgeschlagen: " + x.Value + " – " + ex.Message); }
+                catch (Exception ex)
+                {
+                    job.Error("Zurückbenennen fehlgeschlagen: " + x.Value + " → " + x.Key + " – " + ex.Message);
+                    left.Add("„" + x.Key + "“ liegt noch als „" + x.Value + "“");
+                }
             }
+            return left;
         }
 
         /// <summary>Protokoll in den Sicherungsordner und nach %LOCALAPPDATA%\Profil Pilot\Protokolle schreiben.</summary>

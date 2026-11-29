@@ -11,6 +11,7 @@ using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.IO;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -268,7 +269,7 @@ namespace ProfilPilot
         /// <summary>Höchstgröße des Update-ZIP (zusätzlich zur Größe laut GitHub).</summary>
         private const long MaxZip = 64L * 1024 * 1024;
         /// <summary>Läuft Profil Pilot gerade mit Administratorrechten?</summary>
-        private static bool IsElevated
+        internal static bool IsElevated
         {
             get
             {
@@ -380,11 +381,223 @@ namespace ProfilPilot
         {
             if (InProjectFolder)
                 return "Im Projektordner (mit Erstellen.bat) wird nicht automatisch aktualisiert – dort entsteht die EXE beim Erstellen.";
-            if (IsElevated)
-                return "Profil Pilot läuft gerade mit Administratorrechten. Bitte Profil Pilot normal starten und dann aktualisieren.";
+            // mit Administratorrechten nur aktualisieren, wenn es auf diesem System keine normalen Rechte gibt (dann über
+            // den geschützten Arbeitsordner unter ProgramData); sonst mit normalen Rechten neu starten (RestartUnelevated)
+            if (IsElevated && !AlwaysElevated) return ShellIsOtherUser ? OtherUserText : ElevatedText;
             if (PendingRestore() != null) return PendingText;
             return null;
         }
+
+        public const string ElevatedText = "Profil Pilot läuft gerade mit Administratorrechten. Bitte Profil Pilot normal starten und dann aktualisieren.";
+        // Die Windows-Oberfläche gehört einem anderen Benutzerkonto (z. B. „Als anderer Benutzer ausführen“): kein Neustart in
+        // deren Konto (Befund P2 aus Fensterpositionen wiederherstellen 2.73, Referenz 2.74: ShellIsOtherUser)
+        public const string OtherUserText = "Profil Pilot läuft mit Administratorrechten unter einem anderen Benutzerkonto als die Windows-Oberfläche. Bitte Profil Pilot in diesem Benutzerkonto normal starten (nicht „Als Administrator“) und dann aktualisieren.";
+
+        // ------------------------------------------------------------------ Update aus einer Instanz mit Administratorrechten
+        // Globale Vorgabe vom 27.11.2026, Referenz: Dock Pilot ab 1.82 (UpdateCheck.cs: ShellToken, RestartUnelevated,
+        // AlwaysElevated, OnlyElevationBlocks)
+
+        /// <summary>
+        /// Steht dem Update nur im Weg, dass Profil Pilot mit Administratorrechten läuft? Dann startet es sich mit normalen
+        /// Rechten neu (RestartUnelevated) und installiert dort – mit Administratorrechten wird dann nie aktualisiert.
+        /// </summary>
+        public static bool OnlyElevationBlocks(UpdateInfo u)
+        {
+            if (u == null || u.Problem != null || string.IsNullOrEmpty(u.ZipUrl) || string.IsNullOrEmpty(u.Sha256) || u.Manifest == null) return false;
+            return InstallBlocker() == ElevatedText;
+        }
+
+        /// <summary>
+        /// Profil Pilot mit normalen Rechten neu starten („--aktualisieren“): mit dem Benutzerkonto der Windows-Oberfläche
+        /// (Token des Explorers, CreateProcessWithTokenW), nicht mit den eigenen Administratorrechten. Läuft auch die
+        /// Oberfläche erhöht (Benutzerkontensteuerung aus), wird nichts gestartet. Der Aufrufer beendet sich danach;
+        /// die neue Instanz wartet auf die Einzelinstanz-Sperre und installiert dann ohne weitere Rückfrage.
+        /// </summary>
+        public static bool RestartUnelevated(bool tray)
+        {
+            IntPtr token = IntPtr.Zero;
+            try
+            {
+                bool otherUser;
+                token = ShellToken(out otherUser);
+                if (token == IntPtr.Zero)
+                {
+                    if (otherUser) ErrorLog.Add("Profil Pilot", "Kein Neustart mit normalen Rechten: die Windows-Oberfläche gehört einem anderen Benutzerkonto");
+                    return false;
+                }
+                string exe = Application.ExecutablePath;
+                // die eigene Prozess-ID mitgeben: die neue Instanz installiert erst nach dem bestätigten Ende dieser Instanz
+                string cmd = "\"" + exe + "\" --aktualisieren " + Process.GetCurrentProcess().Id.ToString(System.Globalization.CultureInfo.InvariantCulture) + (tray ? " /tray" : "");
+                StartupInfo si = new StartupInfo();
+                si.cb = Marshal.SizeOf(typeof(StartupInfo));
+                ProcessInfo pi;
+                if (!CreateProcessWithTokenW(token, 0, exe, cmd, 0, IntPtr.Zero, Path.GetDirectoryName(exe), ref si, out pi))
+                {
+                    ErrorLog.Add("Profil Pilot", "Neustart mit normalen Rechten nicht möglich (Fehler " + Marshal.GetLastWin32Error() + ")");
+                    return false;
+                }
+                CloseHandle(pi.hThread);
+                CloseHandle(pi.hProcess);
+                ErrorLog.Add("Profil Pilot", "Mit normalen Rechten neu gestartet, um das Update zu installieren");
+                return true;
+            }
+            catch (Exception ex) { ErrorLog.Add("Profil Pilot", "Neustart mit normalen Rechten nicht möglich: " + ex.Message); return false; }
+            finally
+            {
+                if (token != IntPtr.Zero) CloseHandle(token);
+            }
+        }
+
+        /// <summary>
+        /// Primäres Token der Windows-Oberfläche (Explorer) mit normalen Rechten, sonst IntPtr.Zero (keine Oberfläche,
+        /// kein Zugriff oder die Oberfläche läuft selbst erhöht). Der Aufrufer gibt es mit CloseHandle frei.
+        /// </summary>
+        private static IntPtr ShellToken()
+        {
+            bool otherUser;
+            return ShellToken(out otherUser);
+        }
+
+        /// <summary>
+        /// Gehört die Windows-Oberfläche (mit normalen Rechten) einem anderen Benutzerkonto als Profil Pilot? Dann weder
+        /// Neustart mit ihrem Token noch „keine normalen Rechte“ annehmen.
+        /// </summary>
+        private static bool ShellIsOtherUser
+        {
+            get
+            {
+                if (!IsElevated) return false;
+                bool otherUser;
+                IntPtr token = ShellToken(out otherUser);
+                if (token != IntPtr.Zero) CloseHandle(token);
+                return otherUser;
+            }
+        }
+
+        /// <summary>
+        /// Wie ShellToken(), dazu otherUser = true, wenn das nicht erhöhte Token der Oberfläche zu einem anderen Benutzer-
+        /// konto (SID) gehört als der eigene Prozess; dann wird kein Token zurückgegeben (der Neustart darf das Benutzerkonto
+        /// nicht wechseln). Eine nicht lesbare SID gilt ebenso als anderes Konto.
+        /// </summary>
+        private static IntPtr ShellToken(out bool otherUser)
+        {
+            otherUser = false;
+            IntPtr proc = IntPtr.Zero, shellToken = IntPtr.Zero, token = IntPtr.Zero;
+            try
+            {
+                IntPtr shell = GetShellWindow();
+                if (shell == IntPtr.Zero) return IntPtr.Zero;
+                uint pid;
+                GetWindowThreadProcessId(shell, out pid);
+                if (pid == 0) return IntPtr.Zero;
+                proc = OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+                if (proc == IntPtr.Zero) return IntPtr.Zero;
+                if (!OpenProcessToken(proc, 0x0002, out shellToken)) return IntPtr.Zero; // TOKEN_DUPLICATE
+                // TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY | TOKEN_DUPLICATE | TOKEN_ADJUST_DEFAULT | TOKEN_ADJUST_SESSIONID
+                if (!DuplicateTokenEx(shellToken, 0x018B, IntPtr.Zero, 2, 1, out token)) { token = IntPtr.Zero; return IntPtr.Zero; }
+                int elevated, len;
+                if (!GetTokenInformation(token, 20, out elevated, 4, out len) || elevated != 0) return IntPtr.Zero; // TokenElevation
+                // gleiches Benutzerkonto (SID) wie der eigene Prozess, sonst kein Neustart mit diesem Token
+                bool same = false;
+                try
+                {
+                    using (var shellUser = new System.Security.Principal.WindowsIdentity(token))
+                    using (var self = System.Security.Principal.WindowsIdentity.GetCurrent())
+                        same = shellUser.User != null && self.User != null && shellUser.User.Equals(self.User);
+                }
+                catch { same = false; }
+                if (!same) { otherUser = true; return IntPtr.Zero; }
+                IntPtr result = token;
+                token = IntPtr.Zero;
+                return result;
+            }
+            catch { return IntPtr.Zero; }
+            finally
+            {
+                if (token != IntPtr.Zero) CloseHandle(token);
+                if (shellToken != IntPtr.Zero) CloseHandle(shellToken);
+                if (proc != IntPtr.Zero) CloseHandle(proc);
+            }
+        }
+
+        /// <summary>
+        /// Läuft Profil Pilot mit Administratorrechten auf einem System ohne normale Rechte? Dann gibt es keinen Neustart
+        /// mit normalen Rechten; das Update läuft mit Administratorrechten, aber immer über den geschützten Arbeitsordner
+        /// unter %ProgramData%. Nur bei eindeutig erkanntem Systemzustand (Befund P3 vom 27.11.2026): Benutzerkonten-
+        /// steuerung aus (EnableLUA = 0) oder eingebautes Konto „Administrator“ (RID 500) ohne Filter
+        /// (FilterAdministratorToken = 0, z. B. Windows Server). Ein fehlendes oder nicht lesbares Token der Oberfläche
+        /// allein reicht nicht – ein vorübergehender Fehler darf den Neustart mit normalen Rechten nicht umgehen; dann
+        /// bleibt es bei „bitte normal starten“. Liefert die Oberfläche ein normales Token, wird ohnehin neu gestartet.
+        /// </summary>
+        public static bool AlwaysElevated
+        {
+            get
+            {
+                if (!IsElevated) return false;
+                bool otherUser;
+                IntPtr token = ShellToken(out otherUser);
+                if (token != IntPtr.Zero) { CloseHandle(token); return false; }
+                // Oberfläche eines anderen Kontos: es kann normale Rechte geben, nur nicht über diese Oberfläche
+                if (otherUser) return false;
+                return NoUnelevatedRights();
+            }
+        }
+
+        /// <summary>Gibt es auf diesem System nachweislich keine normalen Rechte für das aktuelle Konto? Im Zweifel false.</summary>
+        private static bool NoUnelevatedRights()
+        {
+            try
+            {
+                using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"))
+                {
+                    if (key == null) return false;
+                    object lua = key.GetValue("EnableLUA");
+                    if (lua is int && (int)lua == 0) return true; // Benutzerkontensteuerung aus
+                    if (!(lua is int)) return false;              // unklar
+                    using (var id = System.Security.Principal.WindowsIdentity.GetCurrent())
+                    {
+                        var sid = id.User;
+                        // eingebautes Konto „Administrator“: Konto-SID (S-1-5-21-…) mit RID 500
+                        bool builtin = sid != null && sid.IsAccountSid() && sid.Value.EndsWith("-500", StringComparison.Ordinal);
+                        if (!builtin) return false;
+                        object filter = key.GetValue("FilterAdministratorToken");
+                        if (filter == null) return true;          // Standard: kein Filter (Admin Approval Mode aus)
+                        return filter is int && (int)filter == 0;
+                    }
+                }
+            }
+            catch { return false; }
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct StartupInfo
+        {
+            public int cb;
+            public string lpReserved, lpDesktop, lpTitle;
+            public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+            public short wShowWindow, cbReserved2;
+            public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ProcessInfo
+        {
+            public IntPtr hProcess, hThread;
+            public int dwProcessId, dwThreadId;
+        }
+
+        [DllImport("user32.dll")] private static extern IntPtr GetShellWindow();
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+        [DllImport("kernel32.dll", SetLastError = true, EntryPoint = "OpenProcess")] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+        [DllImport("kernel32.dll", EntryPoint = "CloseHandle")] private static extern bool CloseHandle(IntPtr handle);
+        [DllImport("advapi32.dll", SetLastError = true)] private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool DuplicateTokenEx(IntPtr existing, uint access, IntPtr attributes, int level, int type, out IntPtr token);
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool GetTokenInformation(IntPtr token, int infoClass, out int info, int length, out int returned);
+        [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool CreateProcessWithTokenW(IntPtr token, int logonFlags, string application, string commandLine,
+            int creationFlags, IntPtr environment, string currentDirectory, ref StartupInfo startup, out ProcessInfo info);
 
         /// <summary>Läuft die EXE im Projektordner (Erstellen.bat daneben)? Dort entsteht sie beim Bauen.</summary>
         private static bool InProjectFolder
@@ -546,7 +759,9 @@ namespace ProfilPilot
             }
             string logFile = LogFor(attemptId);
             string exe = Application.ExecutablePath;
-            bool elevated = !CanWrite(Path.GetDirectoryName(exe));
+            // Ohne normale Rechte (AlwaysElevated) läuft Profil Pilot schon erhöht: dann immer der geschützte Weg, auch wenn
+            // die Schreibprobe gelingt (sonst liefe das Skript erhöht mit Arbeitsordner im Temp-Ordner)
+            bool elevated = IsElevated || !CanWrite(Path.GetDirectoryName(exe));
             // Erhöht: eigener, nicht vorhersagbarer Arbeitsordner direkt unter ProgramData, den das Skript nur für
             // Administratoren beschreibbar anlegt. Sonst reicht der Arbeitsordner im Temp-Ordner des Benutzers.
             string work = elevated
@@ -771,22 +986,25 @@ namespace ProfilPilot
 
         /// <summary>
         /// Unter der Sperre: Temp-Arbeitsordner, bei denen laut Journal nichts zurückzusetzen ist, still entfernen, und
-        /// abgebrochene Versuche (älter als ein Tag) aufräumen. Unter ProgramData wird nie still aufgeräumt: Profil Pilot
-        /// aktualisiert nie mit Adminrechten (InstallBlocker greift vorher), offene Ordner dort werden per Rückfrage
-        /// wiederhergestellt.
+        /// abgebrochene Versuche (älter als ein Tag) aufräumen. Unter ProgramData wird nie still aufgeräumt: offene
+        /// Ordner dort werden per Rückfrage wiederhergestellt (mit Adminrechten nur auf Systemen ohne normale Rechte).
         /// </summary>
         public static void QuietCleanup()
         {
             try { WithTargetLock(CleanupLocked); } catch { }
         }
 
+        // Aufräumen im Temp-Ordner des Benutzers nur mit normalen Rechten: Mit Administratorrechten könnte eine umgeleitete
+        // Pfadkomponente das rekursive Löschen auf fremde Ordner lenken. Ordner mit Umleitung (Reparse Point irgendwo im
+        // Pfad, ab der Wurzel geprüft) oder im Netzwerk werden auch so nicht angefasst. Referenz: RDP Pilot ab 1.62.
         private static void CleanupLocked()
         {
-            if (!Directory.Exists(Folder)) return;
+            if (IsElevated) return;
+            if (!SafeDir(Folder)) return;
             foreach (string dir in PendingDirs())
             {
                 if (!dir.StartsWith(Folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
-                if ((new DirectoryInfo(dir).Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                if (!SafeDir(dir)) continue;
                 if (!NothingToRestore(dir)) continue;
                 try
                 {
@@ -814,9 +1032,10 @@ namespace ProfilPilot
             try
             {
                 string marker = Path.Combine(dir, PendingMarker);
-                if (new FileInfo(marker).Length > 4096) return MarkerKind.Unknown;
+                string[] markerLines = SafeIo.ReadLines(marker, 4096, Encoding.UTF8); // ein Öffnen, Grenze beim Lesen
+                if (markerLines == null) return MarkerKind.Unknown;
                 List<string> lines = new List<string>();
-                foreach (string l in File.ReadAllLines(marker, Encoding.UTF8))
+                foreach (string l in markerLines)
                 {
                     string t = l.Trim().TrimStart('\uFEFF');
                     if (t.Length > 0) lines.Add(t);
@@ -848,8 +1067,9 @@ namespace ProfilPilot
             MarkerKind kind = ReadMarker(dir);
             if (kind == MarkerKind.Unknown) return false;
             string journal = Path.Combine(dir, "Wiederherstellung.txt");
-            if (!File.Exists(journal) || new FileInfo(journal).Length > 64 * 1024) return false;
-            string[] lines = File.ReadAllLines(journal, Encoding.UTF8);
+            if (!File.Exists(journal)) return false;
+            string[] lines = SafeIo.ReadLines(journal, 64 * 1024, Encoding.UTF8); // ein Öffnen, Grenze beim Lesen
+            if (lines == null) return false;
             if (lines.Length < 2 || !lines[0].StartsWith("Profil-Pilot-Update ", StringComparison.Ordinal) ||
                 !lines[0].EndsWith(" - Wiederherstellungsjournal", StringComparison.Ordinal)) return false;
             bool format2 = kind == MarkerKind.Format2;
@@ -987,8 +1207,9 @@ namespace ProfilPilot
             {
                 if (ReadMarker(dir) != MarkerKind.Legacy) return false;
                 string journal = Path.Combine(dir, "Wiederherstellung.txt");
-                if (!File.Exists(journal) || new FileInfo(journal).Length > 64 * 1024) return false;
-                return Array.IndexOf(File.ReadAllLines(journal, Encoding.UTF8), "Bereit") < 0;
+                if (!File.Exists(journal)) return false;
+                string[] lines = SafeIo.ReadLines(journal, 64 * 1024, Encoding.UTF8);
+                return lines != null && Array.IndexOf(lines, "Bereit") < 0;
             }
             catch { return false; }
         }
@@ -1001,10 +1222,11 @@ namespace ProfilPilot
         {
             // im Projektordner (Erstellen.bat neben der EXE) wird nie etwas zurückgesetzt, wie beim Update
             if (InProjectFolder) return false;
-            // nie aus einer Instanz mit Administratorrechten (sonst liefe die Reparatur mit geerbten Rechten)
-            if (IsElevated)
+            // nie aus einer Instanz mit Administratorrechten (sonst liefe die Reparatur mit geerbten Rechten) – außer auf
+            // Systemen ohne normale Rechte; dort nur geschützte Arbeitsordner unter ProgramData (Repair prüft das)
+            if (IsElevated && !AlwaysElevated)
             {
-                MessageBox.Show(owner, "Profil Pilot läuft gerade mit Administratorrechten. Bitte Profil Pilot normal starten und dann aktualisieren.",
+                MessageBox.Show(owner, ShellIsOtherUser ? OtherUserText : ElevatedText,
                     "Update", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return false;
             }
@@ -1039,8 +1261,11 @@ namespace ProfilPilot
         private static void Repair(string dir, bool tray)
         {
             if (InProjectFolder) throw new Exception("Im Projektordner wird nichts zurückgesetzt.");
-            if (IsElevated) throw new Exception("Profil Pilot läuft gerade mit Administratorrechten.");
             bool protectedDir = IsProtectedDir(dir);
+            if (IsElevated && !(AlwaysElevated && protectedDir))
+                throw new Exception(AlwaysElevated
+                    ? "Die vorherige Version lässt sich nicht automatisch wiederherstellen. Bitte Profil Pilot neu herunterladen."
+                    : "Profil Pilot läuft gerade mit Administratorrechten.");
             if (protectedDir && LegacyWithoutHash(dir)) throw new Exception(ReinstallText);
             string exe = Application.ExecutablePath;
             bool writable = CanWrite(Path.GetDirectoryName(exe));
@@ -1093,8 +1318,15 @@ namespace ProfilPilot
         /// Wiederherstellung nie. Dazu Reparatur-Skripte, Start- und Freigabedateien und nicht abgeholte Ergebnisse
         /// dieses Ziels nach einem Tag.
         /// </summary>
+        /// <summary>Vorhandener Ordner, lokal und ohne Umleitung in irgendeinem Pfadteil (Paths.SafeToTouch).</summary>
+        private static bool SafeDir(string dir)
+        {
+            return Directory.Exists(dir) && Paths.SafeToTouch(dir);
+        }
+
         private static void CleanOldAttempts()
         {
+            if (IsElevated || !SafeDir(Folder)) return; // siehe CleanupLocked
             try
             {
                 foreach (string dir in Directory.GetDirectories(Folder))
@@ -1761,6 +1993,22 @@ try {
 
         private const string RepairScript = @"
 $ErrorActionPreference = 'Stop'
+# Datei einmal oeffnen und hoechstens $max Bytes lesen (Grenze beim Lesen, nicht erst Groesse pruefen und neu oeffnen);
+# zu gross = $null. Zeilen wie ReadAllLines (CRLF/LF, ohne leere letzte Zeile, BOM entfernt).
+function Read-LimitedLines([string]$p, [int]$max) {
+  $fs = [System.IO.File]::Open($p, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+  try {
+    $b = New-Object byte[] ($max + 1)
+    $n = 0
+    while ($n -lt $b.Length) { $k = $fs.Read($b, $n, $b.Length - $n); if ($k -le 0) { break }; $n += $k }
+  } finally { $fs.Dispose() }
+  if ($n -gt $max) { return $null }
+  $t = (New-Object System.Text.UTF8Encoding($false)).GetString($b, 0, $n).TrimStart([char]0xFEFF)
+  $l = New-Object System.Collections.Generic.List[string]
+  foreach ($x in $t.Split([char]10)) { $l.Add($x.TrimEnd([char]13)) }
+  if ($l.Count -gt 0 -and $l[$l.Count - 1].Length -eq 0) { $l.RemoveAt($l.Count - 1) }
+  return ,$l.ToArray()
+}
 $result = $null
 $noRestart = $false
 $haveLock = $false
@@ -1843,19 +2091,20 @@ try {
   $noRestart = $true
   $markerFile = Join-Path $Work 'Wiederherstellung-offen'
   Assert-Protected $markerFile
-  if ((Get-Item -LiteralPath $markerFile).Length -gt 4096) { throw 'Der Status ist zu gross.' }
   $altDir = Join-Path $Work 'Alt'
-  $mlines = @([System.IO.File]::ReadAllLines($markerFile) | ForEach-Object { $_.Trim().TrimStart([char]0xFEFF) } | Where-Object { $_.Length -gt 0 })
+  $raw = Read-LimitedLines $markerFile 4096
+  if ($null -eq $raw) { throw 'Der Status ist zu gross.' }
+  $mlines = @($raw | ForEach-Object { $_.Trim().TrimStart([char]0xFEFF) } | Where-Object { $_.Length -gt 0 })
   if ($mlines.Count -eq 2 -and $mlines[0] -ceq 'Journalformat 2' -and $mlines[1] -eq $altDir) { $format2 = $true }
   else { throw 'Der Status ist nicht lesbar.' }
   $entries = @()
   $keywords = '^(Bereit$|Journalformat 2$|Geplant |Vorher |Ersetzt )'
   if (-not (Test-Path -LiteralPath $journal -PathType Leaf)) { throw 'Das Wiederherstellungsjournal fehlt.' }
   Assert-Protected $journal
-  if ((Get-Item -LiteralPath $journal).Length -gt 65536) { throw 'Das Wiederherstellungsjournal ist zu gross.' }
   if (Test-Path -LiteralPath $altDir) { Assert-Protected $altDir }
   $workTrusted = $true
-  $lines = [System.IO.File]::ReadAllLines($journal)
+  $lines = Read-LimitedLines $journal 65536
+  if ($null -eq $lines) { throw 'Das Wiederherstellungsjournal ist zu gross.' }
   if ($lines.Count -lt 2 -or -not $lines[0].StartsWith('Profil-Pilot-Update ') -or -not $lines[0].EndsWith(' - Wiederherstellungsjournal')) { throw 'Das Journal ist nicht lesbar.' }
   $format155 = (-not $format2) -and ($lines -ccontains 'Bereit')
   $withHash = $format2 -or $format155

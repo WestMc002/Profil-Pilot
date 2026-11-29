@@ -185,7 +185,11 @@ namespace ProfilPilot
                 it.Store = @"Weitere\" + x.Value.Folder;
                 it.Name = Path.GetFileName(x.Value.Path.TrimEnd('\\'));
                 it.ProfileRelative = x.Value.Relative;
-                it.Source = x.Value.Relative.Length > 0 ? Path.Combine(CurrentUser.Profile, x.Value.Relative) : x.Value.Path;
+                // Ziel einmal vollständig auflösen: genau dieser Pfad wird geprüft (BlockedTarget) und später beschrieben
+                string target = x.Value.Relative.Length > 0 ? Path.Combine(CurrentUser.Profile, x.Value.Relative) : x.Value.Path;
+                try { target = Path.GetFullPath(target); }
+                catch { target = ""; }
+                it.Source = target;
                 extras.Add(it);
             }
             _items.AddRange(extras);

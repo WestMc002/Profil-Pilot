@@ -124,19 +124,27 @@ Technik
   etwas fehl, bleibt die bisherige Datei unverändert.
 - Zusammengehörige Dateien (Firefox-Datenbank, Kurznotizen) werden erst alle
   bereitgestellt und dann gemeinsam getauscht; bei einem Fehler wird
-  zurückgerollt. Die bisherigen Dateien bleiben als „… .vor-Profil-Pilot“.
-  Beim Sichern hält Profil Pilot fest, welche Dateien des Satzes vorhanden waren
-  („Dateisatz.txt“); fehlt beim Wiederherstellen eine davon, bleibt alles, wie
-  es ist.
+  zurückgerollt; gelingt das nicht vollständig, nennt das Protokoll jede
+  betroffene Datei mit ihrem Ausweichnamen. Die bisherigen Dateien bleiben als
+  „… .vor-Profil-Pilot“.
+  Beim Sichern hält Profil Pilot für jede Datei des Satzes fest, ob sie vorhanden
+  war („Dateisatz.txt“). Fehlt die Liste, nennt sie nicht jede Datei, fehlt die
+  Hauptdatei oder passt die Sicherung nicht zur Liste, bleibt alles, wie es ist.
+  Ältere Sicherungen (bis 1.5 ohne Pflichtliste, frühe 1.6-Vorabstände mit
+  reiner Namensliste) werden weiter übernommen, wenn Hauptdatei und alle
+  genannten Dateien da sind; das Protokoll weist auf den schwächeren Nachweis hin.
+  Der Zielordner bleibt während des ganzen Tauschs gesperrt, die neuen Dateien
+  entstehen unter zufälligen Namen.
 - Gleiche Größe und Änderungszeit reichen nicht: Profil Pilot vergleicht dann
   den Inhalt, bevor eine Datei als „schon vorhanden“ gilt.
 - Verknüpfungen (symbolische Links, Junctions) werden weder in der Quelle
   verfolgt noch im Ziel beschrieben – geprüft wird jeder Teil des Pfads ab dem
   Laufwerk. Führt ein Ordner über eine Verknüpfung, wird er übersprungen (steht
   im Protokoll). Dateien und Ordner, die OneDrive verwaltet, gelten nicht als
-  Verknüpfung. Bewusst offen: Zwischen Prüfung und Schreiben bleibt ein kurzer
-  Moment; der Kopiermodus läuft aber ohne Administratorrechte, also nur mit den
-  Rechten des angemeldeten Benutzers.
+  Verknüpfung. Jeder Ordner bleibt gesperrt, solange Profil Pilot darin arbeitet:
+  Weder er noch ein Ordner darüber lässt sich dann umbenennen oder austauschen.
+  Jede geöffnete Quelldatei wird über ihr Handle geprüft, Zeitstempel werden
+  über das Handle der neuen Datei gesetzt.
 - Die Sicherung ist nicht verschlüsselt. Liegt sie im Netzwerk oder auf einem
   Laufwerk ohne BitLocker, weist Profil Pilot vor dem Start darauf hin.
 - Einstellungen: %LOCALAPPDATA%\Profil Pilot\Einstellungen.ini
@@ -161,7 +169,14 @@ USMT wird nicht mitgeliefert (es gehört Microsoft). Zwei Wege:
     ohne Installation nutzen.
 
 USMT braucht Administratorrechte. „Als Administrator neu starten“ startet Profil
-Pilot neu; Windows fragt nach Zustimmung bzw. einem Administratorkonto.
+Pilot neu; Windows fragt nach Zustimmung bzw. einem Administratorkonto. Mit
+Administratorrechten zeigt Profil Pilot nur diese Seite: Sichern,
+Wiederherstellen und „Vor dem Umzug“ (startet Browser) gehen nur im normal
+gestarteten Programm.
+
+Welcher USMT-Ordner verwendet wird: Liegen mehrere vor (neben Profil Pilot und
+ein installiertes ADK), nimmt Profil Pilot zuerst einen durchgehend geschützten
+Ordner, z. B. das ADK unter „Programme“.
 
 Ablauf beim Domänenwechsel auf demselben PC:
   1. In der alten Domäne: Profil wählen, Speicherort (Vorschlag C:\USMT-Speicher),
@@ -190,28 +205,54 @@ Sicherheit:
     %ProgramData%, den nur Administratoren ändern können, prüft dort jede .exe und
     .dll auf eine gültige Signatur von Microsoft und startet nur diese Kopie.
   - Die Regeldateien MigApp.xml und MigDocs.xml tragen keine Signatur. Profil
-    Pilot nimmt sie nur aus einem durchgehend geschützten Ordner (z. B. Windows
-    ADK unter „Programme“) oder wenn ihre Prüfsumme einer bekannten
+    Pilot nimmt sie nur aus einem durchgehend geschützten Ordner – Inhalt und alle
+    übergeordneten Ordner, z. B. Windows ADK unter „Programme“; der Ordner bleibt
+    beim Kopieren gesperrt – oder wenn ihre Prüfsumme einer bekannten
     Microsoft-Fassung entspricht. Liegt USMT z. B. auf einem USB-Stick und ist
     die Fassung nicht bekannt, bitte „USMT von Microsoft installieren“ nutzen.
   - Den Speicherort legt Profil Pilot so an, dass nur Administratoren und SYSTEM
     darauf zugreifen können. Ein vorhandener Speicherort wird vor jedem Lauf
     vollständig geprüft (jeder Ordner und jede Datei, keine Verknüpfungen); bei
-    Hardlinks gelten die Dateien des alten Profils als Daten. Ordner, die normale
-    Benutzer ändern können, verwendet Profil Pilot nicht.
+    Hardlinks gelten nur die Dateien im Datenbereich (USMT\File) als Daten des
+    alten Profils. Ordner, die normale Benutzer ändern können, verwendet Profil
+    Pilot nicht.
+  - Auch die übergeordneten Ordner dürfen normale Benutzer nicht umbenennen oder
+    ersetzen (Besitzer und Rechte bis zum Laufwerk). Ein Speicherort direkt auf
+    einem Laufwerk (z. B. C:\USMT-Speicher) passt immer. Während des Laufs bleibt
+    der übergeordnete Ordner gesperrt.
   - Datenträger ohne Rechteverwaltung (exFAT, FAT32) nur nach Rückfrage. Zum
     Wiederherstellen kopiert Profil Pilot die Sicherung von dort zuerst in den
     geschützten Arbeitsordner und prüft sie (dafür muss auf dem Systemlaufwerk
     genug Platz sein).
   - Informationen und Config.xml im Speicherort werden neu angelegt und dann in
     einem Schritt ersetzt; Config.xml übergibt Profil Pilot USMT aus dem
-    geschützten Arbeitsordner.
+    geschützten Arbeitsordner. Am Speicherort ändert sich erst etwas, wenn USMT,
+    Schlüsseldatei und Config.xml bereitstehen.
+  - Profil Pilot sichert nur in einen leeren Ordner und überschreibt keine
+    vorhandene Sicherung – scheitert die neue, bliebe sonst auch die alte nicht
+    erhalten. Eine alte Sicherung erst mit „Speicher löschen“ entfernen oder
+    einen neuen Ordner angeben. Unmittelbar vor dem Start wird noch einmal
+    geprüft, und ScanState läuft ohne die Option zum Überschreiben (/o).
   - USMT-Protokolle schreibt Profil Pilot nicht in den Speicherort, sondern nach
     %ProgramData%\Profil Pilot Protokolle (USMT). Lesen und schreiben dürfen dort
     nur Administratoren und SYSTEM, denn die Protokolle nennen Konten und Pfade.
     „USMT-Protokolle“ öffnet sie im Editor.
-  - Einen Speicherort, den normale Benutzer ändern können, löscht Profil Pilot
-    nicht mit Administratorrechten.
+  - „Speicher löschen“ nur, wenn Angaben von Profil Pilot und Aufbau der
+    Sicherung zusammenpassen und der ganze Speicher die Prüfung besteht (Rechte,
+    keine Verknüpfungen). Bei einer komprimierten Sicherung werden nur die
+    bekannten Dateien gelöscht (USMT\USMT.MIG, Angaben, Config.xml); andere
+    Inhalte bleiben, Ordner werden nur gelöscht, wenn sie danach leer sind. Einen
+    Hardlink-Speicher löscht UsmtUtils als Ganzes – deshalb nur, wenn Profil
+    Pilot den Ordner selbst nur für USMT angelegt hat (frisch und leer), darin
+    nichts liegt, was nicht genau so – Pfad und Dateikennung – im beim Sichern
+    festgehaltenen Bestand steht („Profil Pilot Bestand.txt“), und jede Datei
+    noch eine Verknüpfung außerhalb des Speichers hat (gezählt je Datei über den
+    ganzen Speicher; zuletzt unmittelbar vor dem Start von UsmtUtils geprüft).
+    Wer in genau diesem Moment eine Datei im Profil löscht, verliert sie – vor
+    dem Aufräumen also nicht mehr im Profil aufräumen. Der zur Bestätigung
+    gezeigte Umfang wird nach dem Sperren erneut verglichen; hat sich etwas
+    geändert, wird nicht gelöscht. Einen Speicherort, den normale Benutzer ändern
+    können, löscht Profil Pilot nicht mit Administratorrechten.
   - Das Kennwort steht nie in der Befehlszeile oder im Protokoll; USMT bekommt es
     über eine Schlüsseldatei im geschützten Arbeitsordner, die danach gelöscht wird.
   - Eine Config.xml aus dem Speicherort wird vor der Verwendung bereinigt: nur
@@ -245,7 +286,13 @@ Manifest mit der Prüfsumme. Profil Pilot installiert ein Update nur, wenn diese
 Signatur gültig ist; sonst bietet es nur die Release-Seite an.
 
 Läuft Profil Pilot gerade mit Administratorrechten (Seite „Komplettes Profil“),
-wird nicht aktualisiert – bitte normal starten. Wurde ein Update unterbrochen
+startet es sich für das Update mit normalen Rechten neu und installiert dort –
+bei „Jetzt aktualisieren“ nach einer Rückfrage, bei „Automatisch aktualisieren“
+ohne. Auf Systemen ohne normale Rechte (Benutzerkontensteuerung aus oder
+eingebautes Konto „Administrator“, etwa auf Windows Server) wird mit
+Administratorrechten über einen geschützten Arbeitsordner aktualisiert. Gehört
+die Windows-Oberfläche einem anderen Benutzerkonto oder ist der Zustand unklar,
+bittet Profil Pilot, es in diesem Konto normal zu starten. Wurde ein Update unterbrochen
 (z. B. Absturz oder Stromausfall), bietet „Jetzt aktualisieren“ an, die
 vorherige Version wiederherzustellen. Technisches dazu steht im Fehlerprotokoll
 (Einstellungen › Fehlerprotokoll).

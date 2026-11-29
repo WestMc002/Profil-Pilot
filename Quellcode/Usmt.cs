@@ -48,6 +48,8 @@ namespace ProfilPilot
         public bool Complete;
         public bool Encrypted;
         public bool Config;
+        /// <summary>Profil Pilot hat den Speicherort selbst als eigenen Ordner nur für USMT angelegt.</summary>
+        public bool Created;
 
         public void Save(string store)
         {
@@ -64,6 +66,7 @@ namespace ProfilPilot
             sb.Append("Vollstaendig=").Append(Complete ? "1" : "0").Append("\r\n");
             sb.Append("Verschluesselt=").Append(Encrypted ? "1" : "0").Append("\r\n");
             sb.Append("Umfang=").Append(Config ? "angepasst" : "alles").Append("\r\n");
+            sb.Append("Angelegt=").Append(Created ? "1" : "0").Append("\r\n");
             Usmt.WriteNew(System.IO.Path.Combine(store, Usmt.InfoFile), new UTF8Encoding(false).GetBytes(sb.ToString()));
         }
 
@@ -73,9 +76,11 @@ namespace ProfilPilot
             {
                 string p = System.IO.Path.Combine(store, Usmt.InfoFile);
                 var fi = new FileInfo(p);
-                if (!fi.Exists || fi.Length > 64 * 1024) return null;
+                if (!fi.Exists) return null;
+                var lines = SafeIo.ReadLines(p, 64 * 1024, Encoding.UTF8); // ein Öffnen, Grenze beim Lesen
+                if (lines == null) return null;
                 var u = new UsmtInfo();
-                foreach (string raw in File.ReadAllLines(p, Encoding.UTF8))
+                foreach (string raw in lines)
                 {
                     int i = raw.IndexOf('=');
                     if (i <= 0) continue;
@@ -95,6 +100,7 @@ namespace ProfilPilot
                         case "Vollstaendig": u.Complete = v == "1"; break;
                         case "Verschluesselt": u.Encrypted = v == "1"; break;
                         case "Umfang": u.Config = v == "angepasst"; break;
+                        case "Angelegt": u.Created = v == "1"; break;
                     }
                 }
                 return u;
@@ -106,6 +112,8 @@ namespace ProfilPilot
     internal static class Usmt
     {
         public const string InfoFile = "Profil Pilot USMT.ini";
+        /// <summary>Bestand eines Hardlink-Speichers nach dem Sichern (alle Einträge unter „USMT“), für das spätere Löschen.</summary>
+        public const string StockFile = "Profil Pilot Bestand.txt";
 
         /// <summary>
         /// Datei im Speicherort schreiben, ohne einer Umleitung zu folgen: erst vollständig unter einem neuen, zufälligen
@@ -174,16 +182,24 @@ namespace ProfilPilot
                 System.IO.Path.Combine(app, @"USMT\User State Migration Tool\amd64"),
                 AdkPath
             };
+            var found = new List<string>();
             foreach (string d in candidates)
             {
                 try
                 {
                     if (File.Exists(System.IO.Path.Combine(d, "scanstate.exe")) && File.Exists(System.IO.Path.Combine(d, "loadstate.exe")) && Paths.SafeToTouch(d))
-                        return d;
+                        found.Add(d);
                 }
                 catch { }
             }
-            return null;
+            // ein durchgehend geschützter Ordner (z. B. ADK unter „Programme“) geht vor: dessen Regeldateien gelten ohne
+            // bekannte Prüfsumme (PrepareTools); ein ungeschützter Ordner neben Profil Pilot würde sonst blockieren
+            foreach (string d in found)
+            {
+                try { if (Protect.SourceProtected(d, System.Threading.CancellationToken.None)) return d; }
+                catch { }
+            }
+            return found.Count > 0 ? found[0] : null;
         }
 
         /// <summary>USMT aus einer Installation des Windows ADK.</summary>
@@ -321,6 +337,11 @@ namespace ProfilPilot
                     return null;
                 }
                 Protect.Restrict(root); // frühere Fassungen gaben „Benutzer“ Leserechte
+                if (Protect.OthersCanRead(root))
+                {
+                    job.Warn("„" + root + "“ enthält noch Rechte für andere Konten – USMT-Protokolle werden nicht aufbewahrt.");
+                    return null;
+                }
                 string dir = System.IO.Path.Combine(root, DateTime.Now.ToString("yyyy-MM-dd HHmmss", CultureInfo.InvariantCulture) + " " + title);
                 Protect.CreateDir(dir, false);
                 foreach (var f in logs) f.CopyTo(System.IO.Path.Combine(dir, f.Name), false);
@@ -435,13 +456,25 @@ namespace ProfilPilot
         /// <summary>
         /// USMT in einen neuen, geschützten Arbeitsordner kopieren und prüfen: alle .exe/.dll von Microsoft signiert; die
         /// Regeldateien (rules = true) nur aus einem durchgehend geschützten Ordner (z. B. ADK unter „Programme“) oder mit
-        /// bekannter Prüfsumme (KnownRules).
+        /// bekannter Prüfsumme (KnownRules). Der Quellordner bleibt während Prüfung und Kopie gesperrt (Paths.LockDir):
+        /// Weder er noch ein Ordner darüber lässt sich dann austauschen; als geschützt gilt er nur, wenn auch die
+        /// übergeordneten Ordner normalen Benutzern verschlossen sind (Protect.SourceProtected).
         /// </summary>
         public static string PrepareTools(string source, Job job, bool rules = true)
         {
             if (!IsElevated) throw new InvalidOperationException("USMT braucht Administratorrechte.");
-            // vor dem Kopieren prüfen: einem geschützten Ordner kann während des Kopierens niemand etwas unterschieben
-            bool sourceProtected = Protect.HasAcl(source) && Protect.TreeProblem(source, false, job.Token) == null;
+            string problem;
+            using (var hold = Paths.LockDir(source, null, out problem))
+            {
+                if (hold == null) throw new InvalidOperationException("USMT-Ordner: " + problem);
+                return PrepareLocked(hold.Path, job, rules);
+            }
+        }
+
+        private static string PrepareLocked(string source, Job job, bool rules)
+        {
+            // vor dem Kopieren prüfen: einem geschützten, gesperrten Ordner kann während des Kopierens niemand etwas unterschieben
+            bool sourceProtected = Protect.SourceProtected(source, job.Token);
             string work = NewWorkFolder();
             job.Log("USMT wird bereitgestellt: " + source);
             long total = 0;
@@ -737,6 +770,25 @@ namespace ProfilPilot
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool GetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle h, out ByHandleInfo info);
 
+        /// <summary>
+        /// Kennung einer Datei (Volume-Seriennummer und Dateinummer, z. B. „1A2B3C4D:0001000000012345“) und Anzahl ihrer
+        /// Hardlinks, ohne einer Verknüpfung zu folgen. false bei Fehler.
+        /// </summary>
+        public static bool FileId(string file, out string id, out uint links)
+        {
+            id = null;
+            links = 0;
+            using (var h = CreateFileW(LongPath.L(file), 0x80, 7, IntPtr.Zero, 3, 0x00200000 | 0x02000000, IntPtr.Zero))
+            {
+                if (h.IsInvalid) return false;
+                ByHandleInfo info;
+                if (!GetFileInformationByHandle(h, out info)) return false;
+                id = info.Volume.ToString("X8") + ":" + info.IndexHigh.ToString("X8") + info.IndexLow.ToString("X8");
+                links = info.Links;
+                return true;
+            }
+        }
+
         /// <summary>Anzahl der Hardlinks einer Datei (ohne einer Verknüpfung zu folgen); 0 bei Fehler.</summary>
         private static uint LinkCount(string file)
         {
@@ -751,9 +803,11 @@ namespace ProfilPilot
 
         /// <summary>
         /// Ganzen Ordnerbaum prüfen: keine Verknüpfungen, jeder Ordner und jede Datei geschützt (Besitzer und Schreibrecht
-        /// nur Administratoren, SYSTEM, TrustedInstaller). hardlinkPayload: Dateien mit mehreren Hardlinks sind die
-        /// Nutzdaten eines Hardlink-Speichers (dieselben Dateien wie im alten Profil, mit dessen Rechten) und werden nur auf
-        /// Verknüpfungen geprüft. Ergebnis: Grund oder null.
+        /// nur Administratoren, SYSTEM, TrustedInstaller). hardlinkPayload (nur für einen bestätigten Hardlink-Speicher):
+        /// Dateien mit mehreren Hardlinks im Datenbereich von USMT („&lt;Speicher&gt;\USMT\File\…“, dort legt USMT
+        /// ohne Komprimierung die Dateien ab) sind die Nutzdaten – dieselben Dateien wie im alten Profil, mit dessen
+        /// Rechten – und werden nur auf Verknüpfungen geprüft. Alles andere (Profil-Pilot-Dateien, Config.xml, Katalog
+        /// und Steuerdateien von USMT) wird immer vollständig geprüft. Ergebnis: Grund oder null.
         /// </summary>
         public static string TreeProblem(string root, bool hardlinkPayload, System.Threading.CancellationToken token)
         {
@@ -776,11 +830,78 @@ namespace ProfilPilot
                         stack.Push(full);
                         continue;
                     }
-                    if (hardlinkPayload && LinkCount(full) > 1) continue;
+                    if (hardlinkPayload && InPayload(root, full) && LinkCount(full) > 1) continue;
                     if (!IsProtectedFile(LongPath.L(full))) return "„" + full + "“ ist nicht geschützt.";
                 }
             }
             return null;
+        }
+
+        /// <summary>
+        /// Werkzeugordner durchgehend geschützt? Inhalt (TreeProblem) und Weg dorthin (ChainProblem): Nur dann dürfen die
+        /// unsignierten Regeldateien ohne bekannte Prüfsumme verwendet werden.
+        /// </summary>
+        public static bool SourceProtected(string dir, System.Threading.CancellationToken token)
+        {
+            try { return HasAcl(dir) && ChainProblem(dir) == null && TreeProblem(dir, false, token) == null; }
+            catch (OperationCanceledException) { throw; }
+            catch { return false; }
+        }
+
+        /// <summary>Liegt die Datei im Datenbereich von USMT, also unter „&lt;root&gt;\USMT\File\“?</summary>
+        private static bool InPayload(string root, string full)
+        {
+            string rel = full.Substring(root.TrimEnd('\\').Length).Trim('\\');
+            var parts = rel.Split(new[] { '\\' }, StringSplitOptions.RemoveEmptyEntries);
+            return parts.Length >= 3 && parts[0].Equals("USMT", StringComparison.OrdinalIgnoreCase) && parts[1].Equals("File", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // DELETE, WRITE_DAC, WRITE_OWNER, GENERIC_ALL: erlaubt, den Ordner selbst umzubenennen oder sich das zu erlauben
+        private const int ReplaceSelfMask = 0x100D0000;
+        // FILE_DELETE_CHILD, GENERIC_ALL: erlaubt, Einträge eines Ordners umzubenennen oder zu löschen
+        private const int ReplaceChildMask = 0x10000040;
+
+        /// <summary>
+        /// Kann ein normaler Benutzer den Speicherort oder einen übergeordneten Ordner austauschen (umbenennen, löschen,
+        /// durch einen anderen ersetzen)? Geprüft wird jeder Ordner von der Laufwerkswurzel bis zum Speicherort: Besitzer
+        /// nur Administratoren/SYSTEM/TrustedInstaller, kein fremdes Recht zum Löschen oder Rechteändern, und im
+        /// übergeordneten Ordner kein fremdes Recht, Unterordner zu löschen. Ein noch nicht vorhandener Speicherort zählt
+        /// nur über seinen übergeordneten Ordner. Ergebnis: Grund oder null.
+        /// </summary>
+        public static string ChainProblem(string store)
+        {
+            try
+            {
+                string full = System.IO.Path.GetFullPath(store).TrimEnd('\\');
+                string root = System.IO.Path.GetPathRoot(full);
+                for (string d = full; d != null && d.TrimEnd('\\').Length > root.TrimEnd('\\').Length; d = System.IO.Path.GetDirectoryName(d))
+                {
+                    if (Directory.Exists(d))
+                    {
+                        var acl = Directory.GetAccessControl(d);
+                        var owner = acl.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+                        if (owner == null || !Trusted.Contains(owner.Value) || ForeignRight(acl, ReplaceSelfMask))
+                            return "„" + d + "“ kann auch ein normaler Benutzer umbenennen oder ersetzen.";
+                    }
+                    string parent = System.IO.Path.GetDirectoryName(d);
+                    if (parent != null && ForeignRight(Directory.GetAccessControl(parent), ReplaceChildMask))
+                        return "In „" + parent + "“ kann auch ein normaler Benutzer Ordner umbenennen oder löschen.";
+                }
+                return null;
+            }
+            catch (Exception ex) { return "Rechte des Speicherorts nicht prüfbar: " + ex.Message; }
+        }
+
+        private static bool ForeignRight(FileSystemSecurity acl, int mask)
+        {
+            foreach (FileSystemAccessRule r in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+            {
+                if (r.AccessControlType != AccessControlType.Allow) continue;
+                if ((r.PropagationFlags & PropagationFlags.InheritOnly) != 0) continue;
+                if (Trusted.Contains(r.IdentityReference.Value)) continue;
+                if (((int)r.FileSystemRights & mask) != 0) return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -797,13 +918,62 @@ namespace ProfilPilot
             ds.AddAccessRule(new FileSystemAccessRule(admins, FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
             ds.AddAccessRule(new FileSystemAccessRule(system, FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
             Directory.SetAccessControl(dir, ds);
-            foreach (var sub in new DirectoryInfo(dir).GetDirectories())
+            // jedes Unterobjekt einzeln: explizite Regeln entfernen, Schutz vor Vererbung aufheben – danach gelten nur noch
+            // die Rechte des Ordners (Administratoren, SYSTEM). Verknüpfungen werden nicht betreten.
+            var stack = new Stack<string>();
+            stack.Push(dir);
+            while (stack.Count > 0)
             {
-                if ((sub.Attributes & FileAttributes.ReparsePoint) != 0) continue;
-                var child = new DirectorySecurity();
-                child.SetAccessRuleProtection(false, false); // nur geerbte Rechte
-                Directory.SetAccessControl(sub.FullName, child);
+                foreach (var e in new DirectoryInfo(stack.Pop()).EnumerateFileSystemInfos())
+                {
+                    if ((e.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                    if ((e.Attributes & FileAttributes.Directory) != 0)
+                    {
+                        Directory.SetAccessControl(e.FullName, InheritOnly(new DirectorySecurity(), Directory.GetAccessControl(e.FullName)));
+                        stack.Push(e.FullName);
+                    }
+                    else File.SetAccessControl(e.FullName, InheritOnly(new FileSecurity(), File.GetAccessControl(e.FullName)));
+                }
             }
+        }
+
+        /// <summary>Neue Rechte ohne explizite Regeln und mit Vererbung vom Ordner (leere DACL, nicht geschützt).</summary>
+        private static T InheritOnly<T>(T fresh, T old) where T : FileSystemSecurity
+        {
+            fresh.SetAccessRuleProtection(false, false);
+            foreach (FileSystemAccessRule r in old.GetAccessRules(true, false, typeof(SecurityIdentifier)))
+                fresh.RemoveAccessRuleSpecific(r);
+            return fresh;
+        }
+
+        /// <summary>Hat ein Objekt im Protokollordner noch Rechte für andere Konten als Administratoren/SYSTEM? (Kontrolle nach Restrict)</summary>
+        public static bool OthersCanRead(string dir)
+        {
+            var stack = new Stack<string>();
+            stack.Push(dir);
+            while (stack.Count > 0)
+            {
+                string d = stack.Pop();
+                if (ForeignRules(Directory.GetAccessControl(d))) return true;
+                foreach (var e in new DirectoryInfo(d).EnumerateFileSystemInfos())
+                {
+                    if ((e.Attributes & FileAttributes.ReparsePoint) != 0) return true;
+                    if ((e.Attributes & FileAttributes.Directory) != 0) stack.Push(e.FullName);
+                    else if (ForeignRules(File.GetAccessControl(e.FullName))) return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool ForeignRules(FileSystemSecurity acl)
+        {
+            foreach (FileSystemAccessRule r in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+            {
+                if (r.AccessControlType != AccessControlType.Allow) continue;
+                string sid = r.IdentityReference.Value;
+                if (sid != "S-1-5-32-544" && sid != "S-1-5-18") return true;
+            }
+            return false;
         }
 
         /// <summary>Datenträger mit Rechteverwaltung (NTFS, ReFS)? exFAT und FAT32 kennen keine Rechte.</summary>

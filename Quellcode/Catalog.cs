@@ -174,8 +174,8 @@ namespace ProfilPilot
         {
             try
             {
-                if (string.IsNullOrEmpty(target) || !Path.IsPathRooted(target) || Paths.IsNetwork(target)) return "Ziel im Netzwerk oder ungültig – nicht erlaubt";
-                target = Path.GetFullPath(target);
+                if (string.IsNullOrEmpty(target) || !Manifest.FullLocalPath(target) || Paths.IsNetwork(target)) return "Ziel im Netzwerk oder ungültig – nicht erlaubt";
+                if (!string.Equals(Path.GetFullPath(target), target, StringComparison.OrdinalIgnoreCase)) return "Ziel nicht eindeutig – nicht erlaubt";
                 if (Path.GetPathRoot(target).TrimEnd('\\').Length >= target.TrimEnd('\\').Length) return "Laufwerkswurzel – nicht erlaubt";
                 foreach (var f in new[] { Environment.SpecialFolder.Windows, Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.CommonApplicationData })
                 {

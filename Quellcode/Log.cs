@@ -19,6 +19,55 @@ namespace ProfilPilot
     }
 
     /// <summary>
+    /// Begrenztes Lesen (globale Vorgabe vom 27.11.2026, Referenz: WindowGrid ab 1.72, Wake on LAN ab 1.81): die Datei
+    /// einmal öffnen und die Grenze beim Lesen durchsetzen; ist sie größer, gilt sie als ungültig (null). Prüfen und
+    /// Einlesen laufen danach über denselben Inhalt – nicht erst FileInfo.Length prüfen und dann erneut öffnen.
+    /// </summary>
+    internal static class SafeIo
+    {
+        /// <summary>
+        /// Höchstens max Bytes lesen; null, wenn die Datei größer ist. Der Puffer wächst mit dem Inhalt (große Grenzen wie
+        /// beim Bestand eines Hardlink-Speichers belegen nicht vorab so viel Speicher).
+        /// </summary>
+        public static byte[] ReadBytes(string path, int max)
+        {
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var ms = new MemoryStream())
+            {
+                byte[] buf = new byte[81920];
+                long total = 0;
+                int n;
+                while ((n = fs.Read(buf, 0, (int)Math.Min(buf.Length, (long)max + 1 - total))) > 0)
+                {
+                    ms.Write(buf, 0, n);
+                    total += n;
+                    if (total > max) return null;
+                }
+                return ms.ToArray();
+            }
+        }
+
+        /// <summary>Text mit Grenze lesen (BOM wird erkannt, sonst die angegebene Codierung); null, wenn zu groß.</summary>
+        public static string ReadText(string path, int max, Encoding encoding)
+        {
+            byte[] raw = ReadBytes(path, max);
+            if (raw == null) return null;
+            using (var r = new StreamReader(new MemoryStream(raw), encoding, true)) return r.ReadToEnd();
+        }
+
+        /// <summary>Wie ReadText, aber als Zeilen (Zeilenenden wie File.ReadAllLines); null, wenn zu groß.</summary>
+        public static string[] ReadLines(string path, int max, Encoding encoding)
+        {
+            string text = ReadText(path, max, encoding);
+            if (text == null) return null;
+            var lines = new System.Collections.Generic.List<string>(text.Split('\n'));
+            for (int i = 0; i < lines.Count; i++) if (lines[i].EndsWith("\r")) lines[i] = lines[i].Substring(0, lines[i].Length - 1);
+            if (lines.Count > 0 && lines[lines.Count - 1].Length == 0) lines.RemoveAt(lines.Count - 1);
+            return lines.ToArray();
+        }
+    }
+
+    /// <summary>
     /// Fehlerprotokoll in %LOCALAPPDATA%\Profil Pilot\Fehler.log (Technisches zu Updates und unerwarteten Fehlern).
     /// Ab 256 KB wird es in Fehler.alt.log umbenannt statt eingelesen und gekürzt.
     /// </summary>

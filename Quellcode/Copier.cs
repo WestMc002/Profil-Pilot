@@ -95,18 +95,22 @@ namespace ProfilPilot
         /// <summary>Ausschlüsse (null = keine).</summary>
         public CopyFilter Filter;
         private int _excludedLogged;
-        /// <summary>Ordner, deren ganze Pfadkette schon geprüft ist (keine Verknüpfung von der Wurzel an).</summary>
-        private readonly HashSet<string> _safeDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>
+        /// Gerade bearbeitete Ordner (von CopyTree gesperrt). Jeder Zugriff geschieht in einem gesperrten Ordner
+        /// (Paths.LockDir): Er und alle übergeordneten Ordner lassen sich währenddessen nicht austauschen, und geöffnete
+        /// Quelldateien werden über ihr Handle geprüft (Paths.FileIn).
+        /// </summary>
+        private DirLock _srcLock, _dstLock;
 
-        /// <summary>Ganze Pfadkette des Ordners ohne Verknüpfung? (gemerkt je Ordner, damit nicht jede Datei die Kette erneut prüft)</summary>
-        private bool DirSafe(string dir, out string link)
+        /// <summary>
+        /// Zielordner für mehrere Schritte gesperrt halten (z. B. Engine.ReplaceSet): CopyFile nimmt dann diese Sperre.
+        /// Ergebnis: die bisherige Sperre (zum Zurücksetzen).
+        /// </summary>
+        public DirLock HoldTarget(DirLock target)
         {
-            link = null;
-            if (_safeDirs.Contains(dir)) return true;
-            link = Paths.LinkInChain(dir);
-            if (link != null) return false;
-            _safeDirs.Add(dir);
-            return true;
+            var previous = _dstLock;
+            _dstLock = target;
+            return previous;
         }
 
         public Copier(Job job)
@@ -180,42 +184,92 @@ namespace ProfilPilot
         /// <summary>Ordner src nach dst kopieren (dst wird angelegt).</summary>
         public void CopyTree(string src, string dst, IList<string> exclude, CopyResult r)
         {
-            // Quelle und Ziel: die ganze Pfadkette einschließlich der Wurzel darf über keine Verknüpfung führen
-            string link;
-            if (!DirSafe(src, out link) || !DirSafe(dst, out link))
+            // Quelle und Ziel: die ganze Pfadkette einschließlich der Wurzel darf über keine Verknüpfung führen; beide
+            // Wurzeln bleiben bis zum Ende gesperrt, darunter wird jeder Ordner gesperrt, solange er bearbeitet wird
+            string why = Paths.LinkInChain(dst);
+            if (why != null)
             {
                 r.Failed++;
-                _job.Error("Nicht kopiert: Der Pfad führt über eine Verknüpfung („" + link + "“).");
+                _job.Error("Nicht kopiert: Der Pfad führt über eine Verknüpfung („" + why + "“).");
                 return;
             }
+            try { Directory.CreateDirectory(LongPath.L(dst)); }
+            catch (Exception ex)
+            {
+                r.Failed++;
+                _job.Error("Ordner nicht angelegt: " + dst + " – " + ex.Message);
+                return;
+            }
+            using (var srcRoot = Paths.LockDir(src, null, out why))
+            {
+                if (srcRoot == null) { r.Failed++; _job.Error("Nicht kopiert: " + why); return; }
+                using (var dstRoot = Paths.LockDir(dst, null, out why))
+                {
+                    if (dstRoot == null) { r.Failed++; _job.Error("Nicht kopiert: " + why); return; }
+                    CopyTree(srcRoot, dstRoot, exclude, r);
+                }
+            }
+        }
+
+        private void CopyTree(DirLock srcRoot, DirLock dstRoot, IList<string> exclude, CopyResult r)
+        {
+            string src = srcRoot.Path;
             var stack = new Stack<KeyValuePair<string, string>>();
-            stack.Push(new KeyValuePair<string, string>(src, dst));
+            stack.Push(new KeyValuePair<string, string>(src, dstRoot.Path));
             while (stack.Count > 0)
             {
                 _job.Token.ThrowIfCancellationRequested();
                 var pair = stack.Pop();
                 string sdir = pair.Key, ddir = pair.Value;
-                string chain;
-                if (!DirSafe(ddir, out chain) || !DirSafe(sdir, out chain))
+                bool top = sdir == src;
+                if (!top)
                 {
-                    r.Skipped++;
-                    _job.Warn("Übersprungen: „" + chain + "“ ist eine Verknüpfung.");
-                    continue;
+                    try { Directory.CreateDirectory(LongPath.L(ddir)); }
+                    catch (Exception ex)
+                    {
+                        r.Failed++;
+                        _job.Error("Ordner nicht angelegt: " + ddir + " – " + ex.Message);
+                        continue;
+                    }
                 }
-                try { Directory.CreateDirectory(LongPath.L(ddir)); }
-                catch (Exception ex)
+                string why = null;
+                DirLock sl = top ? srcRoot : Paths.LockDir(sdir, srcRoot, out why), dl = null;
+                if (sl != null) dl = top ? dstRoot : Paths.LockDir(ddir, dstRoot, out why);
+                try
                 {
-                    r.Failed++;
-                    _job.Error("Ordner nicht angelegt: " + ddir + " – " + ex.Message);
-                    continue;
+                    if (sl == null || dl == null)
+                    {
+                        r.Skipped++;
+                        _job.Warn("Übersprungen: " + (why ?? "„" + sdir + "“ lässt sich nicht sperren oder führt über eine Verknüpfung."));
+                        continue;
+                    }
+                    _srcLock = sl;
+                    _dstLock = dl;
+                    CopyDir(sdir, ddir, top, exclude, stack, r);
                 }
+                finally
+                {
+                    _srcLock = _dstLock = null;
+                    if (!top)
+                    {
+                        if (sl != null) sl.Dispose();
+                        if (dl != null) dl.Dispose();
+                    }
+                }
+            }
+        }
+
+        /// <summary>Inhalt eines (gesperrten) Ordners kopieren; Unterordner kommen auf den Stapel.</summary>
+        private void CopyDir(string sdir, string ddir, bool top, IList<string> exclude, Stack<KeyValuePair<string, string>> stack, CopyResult r)
+        {
+            {
                 List<FileSystemInfo> entries;
                 try { entries = List(sdir); }
                 catch (Exception ex)
                 {
                     r.Failed++;
                     _job.Error("Ordner nicht lesbar: " + sdir + " – " + ex.Message);
-                    continue;
+                    return;
                 }
                 foreach (var e in entries)
                 {
@@ -233,7 +287,7 @@ namespace ProfilPilot
                         stack.Push(new KeyValuePair<string, string>(s, d));
                         continue;
                     }
-                    if (Ignore(e.Name, sdir == src)) continue;
+                    if (Ignore(e.Name, top)) continue;
                     if (Paths.IsLink(s, e.Attributes))
                     {
                         r.Skipped++;
@@ -270,6 +324,7 @@ namespace ProfilPilot
             _job.Current = s;
             long len = fi.Length, done = 0;
             string tmp = null;
+            DirLock ownSrc = null, ownDst = null;
             try
             {
                 if (Paths.IsLink(s, fi.Attributes))
@@ -280,11 +335,14 @@ namespace ProfilPilot
                     _job.AddFiles(1);
                     return false;
                 }
-                string dir = Path.GetDirectoryName(d), link;
-                if (!DirSafe(Path.GetDirectoryName(s), out link) || !DirSafe(dir, out link) || Paths.IsLink(d))
+                // Quell- und Zielordner gesperrt (von CopyTree oder hier für diese eine Datei)
+                string sdir = Path.GetDirectoryName(s), dir = Path.GetDirectoryName(d), why = null;
+                DirLock sl = _srcLock != null && Paths.Same(_srcLock.Path, sdir) ? _srcLock : (ownSrc = Paths.LockDir(sdir, null, out why));
+                DirLock dl = sl == null ? null : _dstLock != null && Paths.Same(_dstLock.Path, dir) ? _dstLock : (ownDst = Paths.LockDir(dir, null, out why));
+                if (sl == null || dl == null || Paths.IsLink(d))
                 {
                     r.Failed++;
-                    _job.Error("Nicht kopiert: „" + (link ?? d) + "“ ist eine Verknüpfung.");
+                    _job.Error("Nicht kopiert: " + (why ?? "„" + d + "“ ist eine Verknüpfung."));
                     _job.AddBytes(len);
                     _job.AddFiles(1);
                     return false;
@@ -293,7 +351,7 @@ namespace ProfilPilot
                 if (target.Exists)
                 {
                     bool sameStamp = target.Length == len && Math.Abs((target.LastWriteTimeUtc - fi.LastWriteTimeUtc).TotalSeconds) <= 2;
-                    if (sameStamp && SameContent(s, d))
+                    if (sameStamp && SameContent(s, d, sl, dl))
                     {
                         r.Same++;
                         _job.AddBytes(len);
@@ -311,21 +369,25 @@ namespace ProfilPilot
                 }
                 tmp = Path.Combine(dir, "~" + Guid.NewGuid().ToString("N") + PartSuffix);
                 using (var input = new FileStream(LongPath.L(s), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan))
-                using (var output = new FileStream(LongPath.L(tmp), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16))
                 {
-                    var buf = new byte[1 << 20];
-                    int n;
-                    while ((n = input.Read(buf, 0, buf.Length)) > 0)
+                    // geöffnete Datei über ihr Handle prüfen: liegt sie wirklich im gesperrten Ordner (keine Verknüpfung)?
+                    if (!Paths.FileIn(input.SafeFileHandle, sl, Path.GetFileName(s))) throw new IOException("„" + s + "“ ist eine Verknüpfung.");
+                    using (var output = new FileStream(LongPath.L(tmp), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16))
                     {
-                        _job.Token.ThrowIfCancellationRequested();
-                        output.Write(buf, 0, n);
-                        done += n;
-                        _job.AddBytes(n);
+                        var buf = new byte[1 << 20];
+                        int n;
+                        while ((n = input.Read(buf, 0, buf.Length)) > 0)
+                        {
+                            _job.Token.ThrowIfCancellationRequested();
+                            output.Write(buf, 0, n);
+                            done += n;
+                            _job.AddBytes(n);
+                        }
+                        output.Flush(true);
+                        // Zeitstempel über das Handle der neuen Datei setzen, nicht über ihren Namen
+                        Paths.SetTimes(output.SafeFileHandle, fi.CreationTimeUtc, fi.LastWriteTimeUtc);
                     }
-                    output.Flush(true);
                 }
-                File.SetCreationTimeUtc(LongPath.L(tmp), fi.CreationTimeUtc);
-                File.SetLastWriteTimeUtc(LongPath.L(tmp), fi.LastWriteTimeUtc);
                 if (File.Exists(LongPath.L(d)))
                 {
                     var old = File.GetAttributes(LongPath.L(d));
@@ -361,16 +423,22 @@ namespace ProfilPilot
                 _job.AddFiles(1);
                 return false;
             }
+            finally
+            {
+                if (ownSrc != null) ownSrc.Dispose();
+                if (ownDst != null) ownDst.Dispose();
+            }
         }
 
         /// <summary>Gleicher Inhalt? (nur aufgerufen, wenn Größe und Änderungszeit schon übereinstimmen)</summary>
-        private bool SameContent(string a, string b)
+        private bool SameContent(string a, string b, DirLock la, DirLock lb)
         {
             try
             {
                 using (var x = new FileStream(LongPath.L(a), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan))
                 using (var y = new FileStream(LongPath.L(b), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan))
                 {
+                    if (!Paths.FileIn(x.SafeFileHandle, la, Path.GetFileName(a)) || !Paths.FileIn(y.SafeFileHandle, lb, Path.GetFileName(b))) return false;
                     if (x.Length != y.Length) return false;
                     var bx = new byte[1 << 20];
                     var by = new byte[1 << 20];

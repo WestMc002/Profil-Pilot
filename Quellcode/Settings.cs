@@ -51,8 +51,10 @@ namespace ProfilPilot
             try
             {
                 var fi = new FileInfo(FilePath);
-                if (!fi.Exists || fi.Length > 64 * 1024) return s;
-                foreach (string line in File.ReadAllLines(FilePath, Encoding.UTF8))
+                if (!fi.Exists) return s;
+                var lines = SafeIo.ReadLines(FilePath, 64 * 1024, Encoding.UTF8); // ein Öffnen, Grenze beim Lesen
+                if (lines == null) return s;
+                foreach (string line in lines)
                 {
                     int i = line.IndexOf('=');
                     if (i <= 0) continue;

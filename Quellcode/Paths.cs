@@ -9,6 +9,8 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
 
 namespace ProfilPilot
 {
@@ -242,6 +244,133 @@ namespace ProfilPilot
             catch { return path; }
         }
 
+        // ---------------------------------------------------------------- Ordner gegen Austausch sperren
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct AttributeTagInfo
+        {
+            public uint Attributes;
+            public uint ReparseTag;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr sec, uint disposition, uint flags, IntPtr template);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GetFileInformationByHandleEx(SafeFileHandle h, int infoClass, out AttributeTagInfo info, uint size);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern uint GetFinalPathNameByHandleW(SafeFileHandle h, StringBuilder buffer, uint length, uint flags);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern uint GetLongPathNameW(string shortPath, StringBuilder buffer, uint length);
+
+        /// <summary>Tatsächlicher Pfad hinter einem geöffneten Handle (\\?\C:\… bzw. \\?\UNC\…), ohne abschließenden \; null bei Fehler.</summary>
+        public static string FinalPath(SafeFileHandle h)
+        {
+            var sb = new StringBuilder(1024);
+            uint n = GetFinalPathNameByHandleW(h, sb, (uint)sb.Capacity, 0);
+            if (n >= sb.Capacity)
+            {
+                sb = new StringBuilder((int)n + 1);
+                n = GetFinalPathNameByHandleW(h, sb, (uint)sb.Capacity, 0);
+            }
+            if (n == 0 || n >= sb.Capacity) return null;
+            return sb.ToString(0, (int)n).TrimEnd('\\');
+        }
+
+        /// <summary>Kurznamen (8.3) im Pfad ausschreiben; bei Fehler unverändert.</summary>
+        private static string LongName(string path)
+        {
+            var sb = new StringBuilder(1024);
+            uint n = GetLongPathNameW(LongPath.L(path), sb, (uint)sb.Capacity);
+            if (n == 0 || n >= sb.Capacity) return LongPath.L(path);
+            return sb.ToString(0, (int)n);
+        }
+
+        /// <summary>
+        /// Ordner für die Dauer eines Vorgangs gegen Austausch sperren. Das Handle hat Lesezugriff, gibt das Löschen aber
+        /// nicht frei: Solange es offen ist, kann niemand den Ordner löschen oder umbenennen, und NTFS benennt auch keinen
+        /// übergeordneten Ordner um, unter dem etwas geöffnet ist. Nach dem Öffnen wird geprüft, dass das Handle wirklich
+        /// auf diesen Pfad zeigt (kein Pfadteil ist eine Verknüpfung). Unter einer gehaltenen Sperre (parent) wird der
+        /// tatsächliche Pfad mit dem der Sperre verglichen – das gilt auch für Netzlaufwerke und DFS. Ohne parent: auf
+        /// lokalen Laufwerken genauer Vergleich, im Netzwerk die Prüfung jedes Pfadteils (Paths.LinkInChain).
+        /// Ergebnis: Sperre oder null (Grund in problem).
+        /// </summary>
+        public static DirLock LockDir(string dir, DirLock parent, out string problem)
+        {
+            problem = null;
+            string full;
+            try
+            {
+                full = Path.GetFullPath(dir);
+                if (full.Length > 3) full = full.TrimEnd('\\'); // Laufwerkswurzel bleibt „C:\“
+            }
+            catch { problem = "„" + dir + "“ ist kein gültiger Pfad."; return null; }
+            string open = LongPath.L(full);
+            // FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | SYNCHRONIZE; Freigabe Lesen und Schreiben, nicht Löschen;
+            // OPEN_EXISTING; FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT (eine Verknüpfung selbst öffnen)
+            var h = CreateFileW(open, 0x00100081, 3, IntPtr.Zero, 3, 0x02000000 | 0x00200000, IntPtr.Zero);
+            if (h.IsInvalid)
+            {
+                int err = Marshal.GetLastWin32Error();
+                problem = "„" + full + "“ lässt sich nicht sperren (" + (err == 32 ? "wird gerade verwendet" : "Fehler " + err) + ").";
+                return null;
+            }
+            bool ok = false;
+            try
+            {
+                AttributeTagInfo info;
+                if (!GetFileInformationByHandleEx(h, 9, out info, (uint)Marshal.SizeOf(typeof(AttributeTagInfo))) ||
+                    (info.Attributes & (uint)FileAttributes.Directory) == 0)
+                {
+                    problem = "„" + full + "“ ist kein Ordner.";
+                    return null;
+                }
+                if ((info.Attributes & (uint)FileAttributes.ReparsePoint) != 0 && (info.ReparseTag & NameSurrogate) != 0)
+                {
+                    problem = "„" + full + "“ ist eine Verknüpfung.";
+                    return null;
+                }
+                string final = FinalPath(h);
+                if (final == null) { problem = "„" + full + "“: tatsächlicher Pfad nicht ermittelbar."; return null; }
+                bool match;
+                if (parent != null)
+                {
+                    if (!IsInside(full, parent.Path) || Same(full, parent.Path)) { problem = "„" + full + "“ liegt nicht unter „" + parent.Path + "“."; return null; }
+                    string rel = full.Substring(parent.Path.TrimEnd('\\').Length);
+                    match = string.Equals(final, parent.Final + rel, StringComparison.OrdinalIgnoreCase);
+                }
+                else if (!IsNetwork(full))
+                    match = string.Equals(final, LongName(full).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+                else match = true; // Netzwerk: Ziel des Laufwerks bzw. DFS nicht vergleichbar – Pfadteile unten einzeln prüfen
+                if (!match) { problem = "„" + full + "“ führt über eine Verknüpfung (tatsächlich: " + final + ")."; return null; }
+                // erst nach dem Sperren: Der Pfad kann sich jetzt nicht mehr ändern
+                string link = LinkInChain(full);
+                if (link != null) { problem = "„" + link + "“ ist eine Verknüpfung."; return null; }
+                ok = true;
+                return new DirLock(h, full, final);
+            }
+            finally { if (!ok) h.Dispose(); }
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetFileTime(SafeFileHandle h, ref long created, IntPtr accessed, ref long written);
+
+        /// <summary>Erstellungs- und Änderungszeit über das Handle setzen.</summary>
+        public static void SetTimes(SafeFileHandle h, DateTime createdUtc, DateTime writtenUtc)
+        {
+            long c = createdUtc.ToFileTimeUtc(), w = writtenUtc.ToFileTimeUtc();
+            if (!SetFileTime(h, ref c, IntPtr.Zero, ref w)) throw new IOException("Zeitstempel nicht gesetzt (Fehler " + Marshal.GetLastWin32Error() + ").");
+        }
+
+        /// <summary>Gehört die geöffnete Datei wirklich zum gesperrten Ordner (keine Verknüpfung auf etwas anderes)?</summary>
+        public static bool FileIn(SafeFileHandle file, DirLock dir, string name)
+        {
+            string final = FinalPath(file);
+            return final != null && string.Equals(final, dir.Final + "\\" + name, StringComparison.OrdinalIgnoreCase);
+        }
+
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool GetDiskFreeSpaceEx(string dir, out ulong free, out ulong total, out ulong totalFree);
 
@@ -275,6 +404,25 @@ namespace ProfilPilot
     }
 
     /// <summary>Angemeldeter Benutzer.</summary>
+    /// <summary>Gesperrter Ordner (siehe <see cref="Paths.LockDir"/>); Dispose gibt ihn wieder frei.</summary>
+    internal sealed class DirLock : IDisposable
+    {
+        private readonly SafeFileHandle _handle;
+        /// <summary>Pfad, wie er verwendet wird (ohne abschließenden \, außer bei einer Laufwerkswurzel).</summary>
+        public readonly string Path;
+        /// <summary>Tatsächlicher Pfad laut Handle (\\?\…, ohne abschließenden \).</summary>
+        public readonly string Final;
+
+        public DirLock(SafeFileHandle handle, string path, string final)
+        {
+            _handle = handle;
+            Path = path;
+            Final = final;
+        }
+
+        public void Dispose() { _handle.Dispose(); }
+    }
+
     internal static class CurrentUser
     {
         // Screenshots (Demo.Active): erfundenes Konto, kein echter Benutzer-, Rechner- oder Pfadname im Bild

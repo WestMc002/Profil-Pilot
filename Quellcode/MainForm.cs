@@ -33,6 +33,11 @@ namespace ProfilPilot
         private bool _navOpen, _navMenuOpen, _userNavigated, _closeWhenDone;
         private Job _job;
         private readonly bool _demo;
+        /// <summary>
+        /// Läuft mit Administratorrechten (Neustart für USMT): nur die USMT-Seite. Kopiermodus, „Vor dem Umzug“ und alle
+        /// Browserstarts bleiben dem normalen Programm vorbehalten, sonst liefen Programme aus HKCU mit Adminrechten.
+        /// </summary>
+        public readonly bool ElevatedMode;
 
         // Update-Prüfung über GitHub: still etwa 15 s nach dem Start, danach alle 6 Stunden (höchstens alle 20 Stunden)
         private readonly System.Windows.Forms.Timer _updateTimer = new System.Windows.Forms.Timer { Interval = 15000 };
@@ -46,6 +51,10 @@ namespace ProfilPilot
         private readonly System.Windows.Forms.Timer _noticeTimer = new System.Windows.Forms.Timer { Interval = 15000 };
         /// <summary>Neustart durch das Update-Skript (--nach-update): Ergebnis melden.</summary>
         public static bool AfterUpdate;
+        /// <summary>„--aktualisieren“: mit normalen Rechten neu gestartet, um das Update ohne weitere Rückfrage zu installieren.</summary>
+        public static bool InstallNow;
+        /// <summary>Prozess-ID der alten Instanz bei „--aktualisieren“; installiert wird erst nach ihrem bestätigten Ende.</summary>
+        public static int InstallNowWaitFor;
         /// <summary>Versuchskennung aus „--nach-update &lt;Kennung&gt;“, sonst null.</summary>
         public static string UpdateAttemptId;
 
@@ -56,6 +65,7 @@ namespace ProfilPilot
         {
             Prefs = prefs;
             _demo = demo;
+            ElevatedMode = !demo && Usmt.IsElevated;
             Theme.Refresh();
             Text = Ui.AppName;
             Icon = Ui.WindowIcon();
@@ -170,16 +180,17 @@ namespace ProfilPilot
             Size = new Size(Math.Min(w, wa.Width), Math.Min(h, wa.Height));
             Location = new Point(wa.X + Math.Max(0, (wa.Width - Width) / 2), wa.Y + Math.Max(0, (wa.Height - Height) / 2));
 
-            bool usmtStart = usmtSid != null;
+            bool usmtStart = usmtSid != null || ElevatedMode;
             _userNavigated = usmtStart;
             ShowPage(usmtStart ? (Page)_usmt : _backup);
             if (!_demo)
             {
-                Shown += (s, e) =>
-                {
-                    _backup.StartMeasure();
-                    FindBackupAsync();
-                };
+                if (!ElevatedMode)
+                    Shown += (s, e) =>
+                    {
+                        _backup.StartMeasure();
+                        FindBackupAsync();
+                    };
                 AboutDialog.Updates = MakeUpdateHooks(); // Info-Fenster: Stand, „Jetzt prüfen“, automatisch prüfen/aktualisieren
                 StartUpdateTimer();
             }
@@ -330,7 +341,64 @@ namespace ProfilPilot
                 await CheckForUpdates(false, first);
             };
             _updateTimer.Start();
+            // „--aktualisieren“: gleich prüfen und installieren (ohne neue Rückfrage); Fehler werden gemeldet
+            if (InstallNow && !_demo && !UpdateCheck.IsElevated)
+                Post(async () =>
+                {
+                    // erst nach dem bestätigten Ende der alten Instanz installieren (Referenz: Wake on LAN 1.81,
+                    // Fensterpositionen wiederherstellen 2.74: WaitForOldInstance); sonst melden und nichts tun
+                    int old = InstallNowWaitFor;
+                    string waitProblem = await Task.Run(() => WaitForOldInstance(old, 10000));
+                    if (waitProblem != null)
+                    {
+                        ErrorLog.Add("Update", "Update nicht installiert: " + waitProblem);
+                        MessageBox.Show(this, "Update nicht installiert – " + waitProblem + "\r\n\r\nBitte Profil Pilot vollständig beenden, neu starten und dann aktualisieren.",
+                            "Update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    await CheckForUpdates(true);
+                    if (_update != null && UpdateCheck.CanInstall(_update)) await InstallUpdate(true, true);
+                });
         }
+
+        /// <summary>
+        /// Wartet höchstens timeout ms auf das Ende der Instanz mit dieser Prozess-ID (die alte, erhöhte Instanz vor dem
+        /// Neustart mit normalen Rechten). null = Ende steht fest (beendet oder keine solche Prozess-ID mehr), sonst der Grund.
+        /// Über PROCESS_QUERY_LIMITED_INFORMATION und GetExitCodeProcess, weil ein normaler Prozess auf einen erhöhten nicht
+        /// mit SYNCHRONIZE warten darf. Referenz: Fensterpositionen wiederherstellen ab 2.74, Wake on LAN ab 1.81.
+        /// </summary>
+        private static string WaitForOldInstance(int pid, int timeout)
+        {
+            if (pid <= 0) return "Die vorherige Instanz ist unbekannt (Start ohne Prozess-ID).";
+            if (pid == System.Diagnostics.Process.GetCurrentProcess().Id) return "Ungültige Prozess-ID der vorherigen Instanz.";
+            IntPtr h = OpenProcess(0x1000, false, pid);
+            if (h == IntPtr.Zero)
+            {
+                int error = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+                if (error == 87) return null; // ERROR_INVALID_PARAMETER: kein Prozess mit dieser ID mehr
+                return "Kein Zugriff auf die vorherige Instanz (Windows-Fehler " + error + ").";
+            }
+            try
+            {
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                while (true)
+                {
+                    uint code;
+                    if (!GetExitCodeProcess(h, out code))
+                        return "Zustand der vorherigen Instanz nicht lesbar (Windows-Fehler " + System.Runtime.InteropServices.Marshal.GetLastWin32Error() + ").";
+                    if (code != 259) return null; // nicht mehr STILL_ACTIVE
+                    if (timer.ElapsedMilliseconds >= timeout) return "Die vorherige Instanz läuft nach " + (timeout / 1000) + " Sekunden noch.";
+                    System.Threading.Thread.Sleep(200);
+                }
+            }
+            finally { CloseHandle(h); }
+        }
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, EntryPoint = "OpenProcess")]
+        private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, EntryPoint = "GetExitCodeProcess")]
+        private static extern bool GetExitCodeProcess(IntPtr process, out uint code);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "CloseHandle")]
+        private static extern bool CloseHandle(IntPtr handle);
 
         private UpdateHooks MakeUpdateHooks()
         {
@@ -351,7 +419,7 @@ namespace ProfilPilot
                     SavePrefs();
                     if (on && _update != null) TryAutoUpdate(); // schon eine neue Version bekannt: gleich versuchen
                 },
-                CanInstall = () => UpdateCheck.CanInstall(_update) || (_update != null && UpdateCheck.RepairPending),
+                CanInstall = () => UpdateCheck.CanInstall(_update) || (_update != null && UpdateCheck.RepairPending) || (!InstallNow && UpdateCheck.OnlyElevationBlocks(_update)),
                 Install = () => Post(() => { var t = InstallUpdate(); }), // erst nach dem Schließen des Info-Fensters
                 OpenPage = OpenReleasePage
             };
@@ -393,7 +461,7 @@ namespace ProfilPilot
                     _update = release;
                     ShowUpdateBar(true);
                     // „Automatisch aktualisieren“: ohne Rückfrage installieren, sobald nichts mehr läuft (nicht bei „Jetzt prüfen“)
-                    if (Prefs.UpdateAutoInstall && !manual && UpdateCheck.CanInstall(release)) Post(TryAutoUpdate);
+                    if (Prefs.UpdateAutoInstall && !manual && (UpdateCheck.CanInstall(release) || (!InstallNow && UpdateCheck.OnlyElevationBlocks(release)))) Post(TryAutoUpdate);
                 }
                 else
                 {
@@ -429,8 +497,10 @@ namespace ProfilPilot
                     blocker = "Profil Pilot installiert dieses Update nicht: " + _update.Problem + " " + _update.ProblemDetail + " Die Release-Seite ist trotzdem erreichbar.";
                 // nicht abgeschlossenes Update: „Jetzt aktualisieren“ bietet die Wiederherstellung an
                 bool repair = blocker == UpdateCheck.PendingText;
-                _updateBar.Install.Enabled = UpdateCheck.CanInstall(_update) || repair;
+                bool restart = !InstallNow && UpdateCheck.OnlyElevationBlocks(_update);
+                _updateBar.Install.Enabled = UpdateCheck.CanInstall(_update) || repair || restart;
                 if (repair) blocker += " Ein Klick stellt die vorherige Version wieder her.";
+                if (restart) blocker = "Profil Pilot läuft mit Administratorrechten: Ein Klick startet es mit normalen Rechten neu und installiert dann das Update.";
                 _tip.SetToolTip(_updateBar.Install, blocker ?? (string.IsNullOrEmpty(_update.ZipUrl) ? "Im Release ist keine passende ZIP-Datei." :
                     "ZIP herunterladen, Programm beenden, EXE und Liesmich ersetzen und neu starten.\r\nEinstellungen und Sicherungen bleiben erhalten."));
                 _tip.SetToolTip(_updateBar, string.IsNullOrEmpty(_update.Notes) ? "Die Änderungen stehen auf der Release-Seite." : "Änderungen:\r\n" + _update.Notes);
@@ -464,7 +534,10 @@ namespace ProfilPilot
         private void TryAutoUpdate()
         {
             if (_update == null || _installing || _demo || !Prefs.UpdateAutoInstall || !Prefs.UpdateCheck) return;
-            if (!UpdateCheck.CanInstall(_update) || UpdateCheck.Busy) return;
+            // läuft Profil Pilot mit Administratorrechten: mit normalen Rechten neu starten und dort installieren
+            // (nie nach „--aktualisieren“, damit sich nichts im Kreis startet)
+            bool restart = !InstallNow && UpdateCheck.OnlyElevationBlocks(_update);
+            if (!restart && (!UpdateCheck.CanInstall(_update) || UpdateCheck.Busy)) return;
             if (BusyForUpdate())
             {
                 if (!_autoUpdateHooked)
@@ -476,12 +549,19 @@ namespace ProfilPilot
                 _autoUpdateRetry.Start();
                 return;
             }
+            if (restart)
+            {
+                if (UpdateCheck.RestartUnelevated(false)) { _exitForUpdate = true; Close(); }
+                return;
+            }
             Post(() => { var t = InstallUpdate(true); });
         }
 
-        private Task InstallUpdate() { return InstallUpdate(false); }
+        private Task InstallUpdate() { return InstallUpdate(false, false); }
+        private Task InstallUpdate(bool automatic) { return InstallUpdate(automatic, false); }
 
-        private async Task InstallUpdate(bool automatic)
+        /// <param name="report">Fehler melden, auch ohne Rückfrage (nach „--aktualisieren“ wollte der Benutzer das Update ausdrücklich).</param>
+        private async Task InstallUpdate(bool automatic, bool report)
         {
             if (_update == null || _installing) return;
             var info = _update;
@@ -507,6 +587,21 @@ namespace ProfilPilot
                     Close();
                 }
                 return;
+            }
+            if (!automatic && !InstallNow && UpdateCheck.OnlyElevationBlocks(info))
+            {
+                // nicht mit Administratorrechten aktualisieren, sondern mit normalen Rechten neu starten und dort installieren
+                if (MessageBox.Show(this, "Profil Pilot läuft gerade mit Administratorrechten. Für das Update startet Profil Pilot mit normalen Rechten neu " +
+                    "und installiert dann Version " + info.Version + ".\r\nEinstellungen und Sicherungen bleiben erhalten.\r\n\r\nJetzt aktualisieren?",
+                    "Update", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                if (Busy) return; // während der Rückfrage gestartet
+                if (UpdateCheck.RestartUnelevated(false))
+                {
+                    _exitForUpdate = true; // die neue Instanz wartet auf die Einzelinstanz-Sperre und installiert dann
+                    Close();
+                    return;
+                }
+                // Neustart nicht möglich: wie bisher auf den normalen Start verweisen (Meldung unten)
             }
             if (!automatic && !UpdateCheck.CanInstall(info))
             {
@@ -541,6 +636,9 @@ namespace ProfilPilot
                     // automatisch: keine Meldung – Hinweisleiste bleibt, Kurzmeldung mit „Details“ steht im Info-Fenster
                     _updateError = UpdateStatus.FromError(ex);
                     ErrorLog.Add("Update", "Automatisches Update fehlgeschlagen: " + ex.Message);
+                    if (report)
+                        MessageBox.Show(this, "Update nicht installiert – Profil Pilot läuft in der bisherigen Version weiter.\r\n\r\n" + ex.Message,
+                            "Update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
                 MessageBox.Show(this, ex.Message, "Update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -551,6 +649,7 @@ namespace ProfilPilot
 
         private void ShowPage(Page page)
         {
+            if (ElevatedMode) page = _usmt; // mit Adminrechten nur USMT
             CloseNav();
             if (_current != page)
             {
@@ -677,6 +776,10 @@ namespace ProfilPilot
             y += h + S(10);
             foreach (var b in new[] { _navPrep, _navBackup, _navRestore, _navUsmt })
             {
+                // Sichtbarkeit aus der Regel, nicht aus b.Visible: der Getter liefert false, solange das Fenster noch nicht angezeigt ist
+                bool show = !ElevatedMode || b == _navUsmt;
+                if (b.Visible != show) b.Visible = show;
+                if (!show) continue;
                 b.SetBounds(x, y, w, h);
                 y += h + S(4);
             }

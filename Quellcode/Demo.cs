@@ -177,6 +177,7 @@ namespace ProfilPilot
         private static void Shot(Backdrop backdrop, Form f, string file)
         {
             Cursor.Position = new Point(Screen.PrimaryScreen.WorkingArea.Right - 2, Screen.PrimaryScreen.WorkingArea.Bottom - 2);
+            ToFront(f);
             Pump(200);
             Save(Capture(backdrop, f.Handle, FrameBounds(f), Margin(f)), file);
         }
@@ -207,17 +208,62 @@ namespace ProfilPilot
         {
             // nur der sichtbare Bildschirm: liegt das Fenster am Rand, wäre der Bereich daneben sonst schwarz
             var r = Rectangle.Intersect(Rectangle.Inflate(bounds, margin, margin), Screen.FromHandle(target).Bounds);
-            backdrop.Cover(r, Color.Black, target);
-            Pump(300);
-            using (var onBlack = Grab(r))
+            using (var onBlack = GrabOn(backdrop, r, Color.Black, target))
             {
-                backdrop.Cover(r, Color.White, target);
-                Pump(300);
-                using (var onWhite = Grab(r))
+                using (var onWhite = GrabOn(backdrop, r, Color.White, target))
                 {
                     backdrop.Hide();
                     return Combine(onBlack, onWhite);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Bereich vor einfarbigem Hintergrund aufnehmen. Die Ecken liegen außerhalb des Fensterschattens und müssen die
+        /// Hintergrundfarbe zeigen; ist die Fläche noch nicht gezeichnet, wird nachgefasst (sonst entsteht ein schwarzer Rand).
+        /// </summary>
+        private static Bitmap GrabOn(Backdrop backdrop, Rectangle r, Color color, IntPtr target)
+        {
+            backdrop.Cover(r, color, target);
+            Pump(300);
+            Bitmap bmp = null;
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                if (bmp != null) { bmp.Dispose(); backdrop.Cover(r, color, target); Pump(500); }
+                bmp = Grab(r);
+                if (Near(bmp.GetPixel(0, 0), color) && Near(bmp.GetPixel(bmp.Width - 1, bmp.Height - 1), color) &&
+                    Near(bmp.GetPixel(bmp.Width - 1, 0), color) && Near(bmp.GetPixel(0, bmp.Height - 1), color)) break;
+            }
+            return bmp;
+        }
+
+        private static bool Near(Color a, Color b)
+        {
+            return Math.Abs(a.R - b.R) < 16 && Math.Abs(a.G - b.G) < 16 && Math.Abs(a.B - b.B) < 16;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+
+        /// <summary>
+        /// Fenster wirklich in den Vordergrund holen, damit die Titelleiste aktiv gezeichnet wird. Windows lässt das einem
+        /// Programm, das gerade nicht vorn ist, nur nach einer Tastatureingabe zu – deshalb ein kurzes Alt (ohne Wirkung).
+        /// </summary>
+        private static void ToFront(Form f)
+        {
+            for (int attempt = 0; attempt < 3 && GetForegroundWindow() != f.Handle; attempt++)
+            {
+                keybd_event(0x12, 0, 0, UIntPtr.Zero);      // Alt drücken
+                keybd_event(0x12, 0, 0x0002, UIntPtr.Zero); // Alt loslassen
+                SetForegroundWindow(f.Handle);
+                f.Activate();
+                Pump(300);
             }
         }
 

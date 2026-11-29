@@ -29,7 +29,16 @@ namespace ProfilPilot
     internal sealed class Manifest
     {
         public const string FileName = "Profil Pilot.ini";
-        public const int CurrentFormat = 1;
+        /// <summary>
+        /// Format 1: bis 1.5 (Dateiliste „Dateisatz.txt“ freiwillig, nur Namen). Format 2 (Vorabstände von 1.6): Dateiliste
+        /// Pflicht, aber nur Namen. Format 3 ab 1.6: Dateiliste mit Status je erwarteter Datei (gesichert / gab es nicht);
+        /// fehlt sie, ist sie unvollständig oder passt sie nicht zur Sicherung, wird der Eintrag vor jeder Änderung abgelehnt.
+        /// </summary>
+        public const int CurrentFormat = 3;
+        /// <summary>Ab diesem Format ist die Dateiliste Pflicht.</summary>
+        public const int FormatWithFileSets = 2;
+        /// <summary>Ab diesem Format nennt die Dateiliste für jede erwartete Datei einen Status.</summary>
+        public const int FormatWithSetState = 3;
         private const long MaxSize = 256 * 1024;
 
         public int Format = CurrentFormat;
@@ -112,13 +121,15 @@ namespace ProfilPilot
                 string path = Path.Combine(folder, FileName);
                 var fi = new FileInfo(LongPath.L(path));
                 if (!fi.Exists) { error = "In diesem Ordner liegt keine Sicherung von Profil Pilot (" + FileName + " fehlt)."; return null; }
-                if (fi.Length > MaxSize) { error = FileName + " ist zu groß."; return null; }
+                // ein Öffnen, Grenze beim Lesen (nicht erst die Größe prüfen und dann erneut öffnen)
+                var content = SafeIo.ReadLines(LongPath.L(path), (int)MaxSize, Encoding.UTF8);
+                if (content == null) { error = FileName + " ist zu groß."; return null; }
                 var known = new HashSet<string>(Catalog.Create().Select(i => i.Id), StringComparer.OrdinalIgnoreCase);
                 var m = new Manifest { Format = 0 };
                 var c = CultureInfo.InvariantCulture;
                 var files = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
                 var bytes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
-                foreach (string raw in File.ReadAllLines(LongPath.L(path), Encoding.UTF8))
+                foreach (string raw in content)
                 {
                     int i = raw.IndexOf('=');
                     if (i <= 0) continue;
@@ -188,7 +199,10 @@ namespace ProfilPilot
         {
             if (n <= 0) return false;
             if (SimpleName(x.Folder).Length == 0 || !x.Folder.StartsWith(n + " ", StringComparison.Ordinal)) return false;
-            if (x.Path.Length < 3 || !System.IO.Path.IsPathRooted(x.Path) || x.Path.StartsWith(@"\\", StringComparison.Ordinal) || x.Path.Contains("..")) return false;
+            // nur vollständige lokale Pfade „X:\…“: „\Ordner“ (ohne Laufwerk) und „C:Ordner“ (relativ zum aktuellen Ordner) gelten
+            // zwar als „rooted“, hängen aber vom aktuellen Ordner ab (globale Vorgabe vom 27.11.2026: relative Pfade vor der
+            // Prüfung genau so auflösen wie beim Zugriff – hier gar nicht erst annehmen); UNC und Gerätepfade ebenso nicht
+            if (!FullLocalPath(x.Path) || x.Path.Contains("..")) return false;
             if (x.Path.IndexOfAny(System.IO.Path.GetInvalidPathChars()) >= 0) return false;
             if (x.Relative.Length > 0)
             {
@@ -197,6 +211,13 @@ namespace ProfilPilot
                     if (SimpleName(part).Length == 0) return false;
             }
             return true;
+        }
+
+        /// <summary>Vollständiger Pfad mit Laufwerksbuchstaben („X:\…“), kein UNC-, Geräte- oder relativer Pfad.</summary>
+        public static bool FullLocalPath(string p)
+        {
+            return p != null && p.Length >= 3 && p.Length <= 1024 && ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) &&
+                p[1] == ':' && p[2] == '\\' && p.IndexOf(':', 2) < 0 && !p.Contains("/");
         }
 
         /// <summary>Nur ein einfacher Datei- bzw. Ordnername (keine Pfade, kein „..“), sonst leer.</summary>

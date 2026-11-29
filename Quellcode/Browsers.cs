@@ -58,8 +58,10 @@ namespace ProfilPilot
             {
                 string file = Path.Combine(userData, "Local State");
                 var fi = new FileInfo(file);
-                if (!fi.Exists || fi.Length > 16 * 1024 * 1024) return dir;
-                var root = Json.Parse(File.ReadAllText(file, Encoding.UTF8)) as Dictionary<string, object>;
+                if (!fi.Exists) return dir;
+                string text = SafeIo.ReadText(file, 16 * 1024 * 1024, Encoding.UTF8); // ein Öffnen, Grenze beim Lesen
+                if (text == null) return dir;
+                var root = Json.Parse(text) as Dictionary<string, object>;
                 var profile = Json.Get(root, "profile") as Dictionary<string, object>;
                 var cache = Json.Get(profile, "info_cache") as Dictionary<string, object>;
                 var entry = Json.Get(cache, dir) as Dictionary<string, object>;
@@ -102,10 +104,12 @@ namespace ProfilPilot
             {
                 string ini = Path.Combine(root, "profiles.ini");
                 var fi = new FileInfo(ini);
-                if (!fi.Exists || fi.Length > 1024 * 1024) return result;
+                if (!fi.Exists) return result;
+                var iniLines = SafeIo.ReadLines(ini, 1024 * 1024, Encoding.UTF8); // ein Öffnen, Grenze beim Lesen
+                if (iniLines == null) return result;
                 string section = "";
                 var values = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
-                foreach (string raw in File.ReadAllLines(ini, Encoding.UTF8))
+                foreach (string raw in iniLines)
                 {
                     string line = raw.Trim();
                     if (line.StartsWith("[") && line.EndsWith("]")) { section = line.Substring(1, line.Length - 2); continue; }
@@ -157,7 +161,7 @@ namespace ProfilPilot
         /// </summary>
         public static string CreateFirefoxProfile(string exe, string root, Job job)
         {
-            if (string.IsNullOrEmpty(exe) || Running("firefox")) return null;
+            if (string.IsNullOrEmpty(exe) || Running("firefox") || Usmt.IsElevated) return null; // Pfad aus HKCU: nie mit Adminrechten
             string profile = null;
             bool cancelled = false;
             using (var p = Process.Start(new ProcessStartInfo(exe, "-headless -no-remote about:blank")
@@ -244,9 +248,10 @@ namespace ProfilPilot
             return null;
         }
 
-        /// <summary>Browser mit einer Adresse starten (direkt, ohne Shell).</summary>
+        /// <summary>Browser mit einer Adresse starten (direkt, ohne Shell). Nie mit Administratorrechten.</summary>
         public static bool Open(string exe, string url)
         {
+            if (Usmt.IsElevated) return false; // der Pfad kommt aus HKCU – mit Adminrechten nichts davon starten
             try
             {
                 using (Process.Start(new ProcessStartInfo(exe, "\"" + url + "\"") { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) })) { }
@@ -265,8 +270,9 @@ namespace ProfilPilot
         {
             var fi = new FileInfo(LongPath.L(jsonPath));
             if (!fi.Exists) throw new FileNotFoundException("Lesezeichen-Datei fehlt.");
-            if (fi.Length > MaxSize) throw new InvalidDataException("Lesezeichen-Datei ist zu groß.");
-            var root = Json.Parse(File.ReadAllText(LongPath.L(jsonPath), Encoding.UTF8)) as Dictionary<string, object>;
+            string text = SafeIo.ReadText(LongPath.L(jsonPath), (int)MaxSize, Encoding.UTF8); // ein Öffnen, Grenze beim Lesen
+            if (text == null) throw new InvalidDataException("Lesezeichen-Datei ist zu groß.");
+            var root = Json.Parse(text) as Dictionary<string, object>;
             if (root == null) throw new InvalidDataException("Lesezeichen-Datei ist nicht lesbar.");
             return root;
         }
