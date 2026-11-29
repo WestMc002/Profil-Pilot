@@ -6,7 +6,7 @@ ECHO #                                     #
 ECHO #  Autor: Guenther Schoder            #
 ECHO #         www.westmc002.de            #
 ECHO #                                     #
-ECHO #  Datum: 26.11.2026 / 27.11.2026     #
+ECHO #  Datum: 26.11.2026 / 29.11.2026     #
 ECHO #######################################
 ECHO.
 
@@ -30,7 +30,7 @@ SET "NAMESPACE=ProfilPilot"
 SET "SRCDIR=Quellcode"
 SET "RESDIR=Resources"
 SET "ICON=ProfilPilot.ico"
-SET "EXTRAREFS=/win32manifest:Quellcode\app.manifest /r:System.Web.Extensions.dll /r:System.Xml.dll"
+SET "EXTRAREFS=/win32manifest:Quellcode\app.manifest /r:System.Web.Extensions.dll /r:System.Xml.dll /r:Microsoft.CSharp.dll"
 SET "EXE=%NAME%.exe"
 SET "NEWEXE=%NAME%.neu.exe"
 

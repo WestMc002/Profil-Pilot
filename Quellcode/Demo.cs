@@ -265,7 +265,17 @@ namespace ProfilPilot
                 f.Activate();
                 Pump(300);
             }
+            // Lässt Windows das Fenster trotzdem nicht nach vorn (Start aus der Erstellen.bat), die Titelleiste wenigstens
+            // als aktiv zeichnen lassen: WM_NCACTIVATE mit TRUE
+            if (GetForegroundWindow() != f.Handle)
+            {
+                SendMessage(f.Handle, 0x0086, (IntPtr)1, IntPtr.Zero);
+                Pump(200);
+            }
         }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
         private static Bitmap Grab(Rectangle r)
         {
