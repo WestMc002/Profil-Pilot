@@ -265,12 +265,35 @@ namespace ProfilPilot
                 f.Activate();
                 Pump(300);
             }
-            // Lässt Windows das Fenster trotzdem nicht nach vorn (Start aus der Erstellen.bat), die Titelleiste wenigstens
-            // als aktiv zeichnen lassen: WM_NCACTIVATE mit TRUE
+            // Lässt Windows das Fenster trotzdem nicht nach vorn (Start aus der Erstellen.bat), die Titelleiste dauerhaft als
+            // aktiv zeichnen lassen: Ein einzelnes WM_NCACTIVATE mit TRUE überschreibt Windows sofort wieder, deshalb jedes
+            // WM_NCACTIVATE dieses Fensters abfangen und als „aktiv“ weitergeben (nur im Screenshot-Modus)
             if (GetForegroundWindow() != f.Handle)
             {
+                if (!CaptionActive.Attached(f.Handle)) new CaptionActive(f);
                 SendMessage(f.Handle, 0x0086, (IntPtr)1, IntPtr.Zero);
                 Pump(200);
+            }
+        }
+
+        /// <summary>Hält die Titelleiste eines Fensters im Screenshot-Modus aktiv (WM_NCACTIVATE immer mit TRUE).</summary>
+        private sealed class CaptionActive : NativeWindow
+        {
+            private static readonly System.Collections.Generic.HashSet<IntPtr> All = new System.Collections.Generic.HashSet<IntPtr>();
+
+            public static bool Attached(IntPtr handle) { return All.Contains(handle); }
+
+            public CaptionActive(Form f)
+            {
+                AssignHandle(f.Handle);
+                All.Add(f.Handle);
+                f.HandleDestroyed += (sender, e) => { All.Remove(Handle); ReleaseHandle(); };
+            }
+
+            protected override void WndProc(ref Message m)
+            {
+                if (m.Msg == 0x0086) m.WParam = (IntPtr)1; // WM_NCACTIVATE: immer als aktiv zeichnen
+                base.WndProc(ref m);
             }
         }
 

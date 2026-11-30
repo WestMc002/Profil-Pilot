@@ -168,6 +168,13 @@ USMT wird nicht mitgeliefert (es gehört Microsoft). Zwei Wege:
     USB-Stick). So einmal auf dem eigenen PC einrichten und danach überall
     ohne Installation nutzen.
 
+Die USMT-Fassung muss zu Windows passen. „USMT von Microsoft installieren“ lädt
+das ADK 10.1.26100, das Windows 10 und 11 abdeckt. Spezielle neuere Fassungen
+(z. B. ADK 10.1.28000 für Windows 11 26H1 Arm64) laufen nur auf mindestens
+ihrer eigenen Windows-Version; Profil Pilot erkennt das vor dem Start und
+meldet es. Startfehler von USMT (z. B. 0xC0000139: Windows-Funktion fehlt)
+zeigt Profil Pilot mit einem Hinweis zur Ursache.
+
 USMT braucht Administratorrechte. „Als Administrator neu starten“ startet Profil
 Pilot neu; Windows fragt nach Zustimmung bzw. einem Administratorkonto. Mit
 Administratorrechten zeigt Profil Pilot nur diese Seite: Sichern,
@@ -204,6 +211,12 @@ Sicherheit:
   - Vor jedem Lauf kopiert Profil Pilot USMT in einen neuen Ordner unter
     %ProgramData%, den nur Administratoren ändern können, prüft dort jede .exe und
     .dll auf eine gültige Signatur von Microsoft und startet nur diese Kopie.
+    Einige Dateien des Windows ADK tragen keine eigene Signatur. Sie gelten als
+    geprüft, wenn ein Katalog von Microsoft im Katalogspeicher von Windows sie
+    abdeckt, wenn sie aus einem durchgehend geschützten Ordner kommen (z. B. ADK
+    unter „Programme“) oder wenn ihre Prüfsumme einer bekannten Microsoft-Fassung
+    entspricht; sonst bricht Profil Pilot ab. USMT vom USB-Stick funktioniert
+    deshalb nur mit einer Fassung, die Profil Pilot kennt.
   - Die Regeldateien MigApp.xml und MigDocs.xml tragen keine Signatur. Profil
     Pilot nimmt sie nur aus einem durchgehend geschützten Ordner – Inhalt und alle
     übergeordneten Ordner, z. B. Windows ADK unter „Programme“; der Ordner bleibt

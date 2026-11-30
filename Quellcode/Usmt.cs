@@ -444,6 +444,27 @@ namespace ProfilPilot
         /// </summary>
         private static readonly string[] KnownRules =
         {
+            "c7f431dc0146147017c29362af521e10e1a5953285ad9579c5d08c2f11b90803",    // MigApp.xml (ADK 10, amd64/arm64/x86 gleich)
+            "cf906c729266d2c11fc22c417a16f8d8b77ee7d557d078d9ecd3e2b2f4effd46",    // MigDocs.xml (ADK 10, amd64/arm64/x86 gleich)
+        };
+
+        /// <summary>
+        /// SHA-256 von USMT-Programmdateien aus Microsoft-Fassungen, die weder eine eigene Signatur tragen noch über einen
+        /// Katalog von Windows signiert sind (z. B. USMT vom USB-Stick auf einem PC ohne Windows ADK). Neue ADK-Fassungen
+        /// hier ergänzen.
+        /// </summary>
+        private static readonly string[] KnownTools =
+        {
+            "98c48d393470d693907ae6d5859694f3cfa5ced8875eb01c97077bde59d40375",    // amd64 ReplacementManifests7 shmig.dll (ADK 10)
+            "ce2d41211915f35e4a533b9d869a6ed52cfc7495089ace2281aa70e243cecc52",    // amd64 ReplacementManifests7 TlsRepPlugin.dll (ADK 10)
+            "c51affe25fcf2c06993787dc2918854566f9cbf3ae6c91519c1b2427121ce451",    // amd64 ReplacementManifests7 WSearchMigPlugin.dll (ADK 10)
+            "0bac4ecbbb1c17654306d5eb07f61593c7c05d36905a98905b5394f978d49624",    // amd64 ReplacementManifests8 shmig.dll (ADK 10)
+            "adf94255d113ca0e74cb50cc0354f5d29eb0b58b1a883c43fd007a1fc7c71969",    // amd64 ReplacementManifests8 WSearchMigPlugin.dll (ADK 10)
+            "d842cd2e1a1298816eb851e319d5cbb2ac9d599d87334a43a2af5092b56c604e",    // x86 ReplacementManifests7 shmig.dll (ADK 10)
+            "f585b2a9b584e020160997e4d3060609df182a2ae8906ba6fc3c62469402a842",    // x86 ReplacementManifests7 TlsRepPlugin.dll (ADK 10)
+            "5d5ee5b404440489117614689b852c6793726100b85a9a6f9a92228565999fce",    // x86 ReplacementManifests7 WSearchMigPlugin.dll (ADK 10)
+            "e568c308f5c727157d52f5e79e503a763bac6238d28f696862edfc0322b1d3fc",    // x86 ReplacementManifests8 shmig.dll (ADK 10)
+            "4606e2a43052287244ebe8fc48706e777782dbf81d8924dcba4a41b8c13e2b97",    // x86 ReplacementManifests8 WSearchMigPlugin.dll (ADK 10)
         };
 
         private static string Sha256(string file)
@@ -454,7 +475,8 @@ namespace ProfilPilot
         }
 
         /// <summary>
-        /// USMT in einen neuen, geschützten Arbeitsordner kopieren und prüfen: alle .exe/.dll von Microsoft signiert; die
+        /// USMT in einen neuen, geschützten Arbeitsordner kopieren und prüfen: alle .exe/.dll von Microsoft signiert (Dateien
+        /// ohne Signatur nur aus einem durchgehend geschützten Ordner oder mit bekannter Prüfsumme, KnownTools); die
         /// Regeldateien (rules = true) nur aus einem durchgehend geschützten Ordner (z. B. ADK unter „Programme“) oder mit
         /// bekannter Prüfsumme (KnownRules). Der Quellordner bleibt während Prüfung und Kopie gesperrt (Paths.LockDir):
         /// Weder er noch ein Ordner darüber lässt sich dann austauschen; als geschützt gilt er nur, wenn auch die
@@ -503,7 +525,16 @@ namespace ProfilPilot
             }
             foreach (string f in new[] { "scanstate.exe", "loadstate.exe", "usmtutils.exe", "MigApp.xml", "MigDocs.xml" })
                 if (!File.Exists(System.IO.Path.Combine(work, f))) throw new FileNotFoundException("Im USMT-Ordner fehlt " + f + ".");
-            int checkedFiles = 0;
+            if (rules)
+            {
+                string tooNew = BuildProblem(work);
+                if (tooNew != null)
+                {
+                    RemoveWork(work);
+                    throw new InvalidOperationException(tooNew);
+                }
+            }
+            int checkedFiles = 0, knownFiles = 0, protectedFiles = 0;
             foreach (string f in Directory.EnumerateFiles(work, "*.*", SearchOption.AllDirectories))
             {
                 string ext = System.IO.Path.GetExtension(f).ToLowerInvariant();
@@ -511,10 +542,26 @@ namespace ProfilPilot
                 job.Token.ThrowIfCancellationRequested();
                 string why;
                 if (!Signature.IsMicrosoft(f, out why))
-                    throw new InvalidOperationException("USMT-Datei nicht von Microsoft signiert: " + f.Substring(work.Length + 1) + " (" + why + ")");
+                {
+                    // ohne Signatur: aus einem durchgehend geschützten Ordner (z. B. installiertes ADK) oder mit bekannter Prüfsumme
+                    if (Array.IndexOf(KnownTools, Sha256(f)) >= 0) knownFiles++;
+                    else if (sourceProtected) protectedFiles++;
+                    else
+                    {
+                        RemoveWork(work);
+                        throw new InvalidOperationException("USMT-Datei nicht von Microsoft signiert: " + f.Substring(work.Length + 1) + " (" + why + "). " +
+                            "Die Fassung ist Profil Pilot nicht bekannt, und der USMT-Ordner kann auch von normalen Benutzern geändert werden. " +
+                            "Bitte USMT über „USMT von Microsoft installieren“ auf diesem PC verwenden oder den USMT-Ordner in einen geschützten " +
+                            "Ordner legen (z. B. unter „Programme“).");
+                    }
+                }
                 checkedFiles++;
             }
-            job.Log("USMT " + Version(work) + ": " + checkedFiles + " Programmdateien geprüft, alle von Microsoft signiert.");
+            string extra = "";
+            if (knownFiles > 0) extra += ", " + knownFiles + " ohne Signatur mit bekannter Prüfsumme einer Microsoft-Fassung";
+            if (protectedFiles > 0) extra += ", " + protectedFiles + " ohne Signatur aus einem geschützten Ordner";
+            job.Log("USMT " + Version(work) + ": " + checkedFiles + " Programmdateien geprüft" +
+                (extra.Length == 0 ? ", alle von Microsoft signiert." : " – von Microsoft signiert" + extra + "."));
             if (rules)
             {
                 foreach (string name in new[] { "MigApp.xml", "MigDocs.xml" })
@@ -685,8 +732,66 @@ namespace ProfilPilot
                 case 11: return "ungültige Angaben auf der Befehlszeile";
                 case 34: return "keine ausreichenden Rechte";
                 case 61: return "wegen eines Fehlers angehalten";
+                case unchecked((int)0xC0000139): return "eine benötigte Windows-Funktion fehlt (0xC0000139)";
+                case unchecked((int)0xC0000135): return "eine benötigte DLL fehlt (0xC0000135)";
+                case unchecked((int)0xC000007B): return "Programmdatei passt nicht zu diesem Windows (0xC000007B)";
+                case unchecked((int)0xC0000005): return "abgestürzt (0xC0000005)";
             }
+            if (code < 0) return "abgebrochen, Fehler 0x" + code.ToString("X8");
             return "Rückgabewert " + code;
+        }
+
+        /// <summary>Hinweis zu Startfehlern von Windows (NTSTATUS), sonst leer. Beginnt mit einem Leerzeichen.</summary>
+        public static string ExitHint(int code)
+        {
+            switch (code)
+            {
+                case unchecked((int)0xC0000139):
+                    return " Meist ist die USMT-Fassung für eine neuere Windows-Version gebaut als die auf diesem PC. Bitte das Windows ADK " +
+                        "verwenden, das zu Windows auf diesem PC passt („USMT von Microsoft installieren“).";
+                case unchecked((int)0xC0000135):
+                case unchecked((int)0xC000007B):
+                    return " Der USMT-Ordner ist unvollständig oder enthält Dateien einer anderen Architektur bzw. Fassung. Bitte USMT neu " +
+                        "bereitstellen („USMT von Microsoft installieren“) und den Ordner für die Architektur dieses PCs verwenden.";
+            }
+            return "";
+        }
+
+        /// <summary>Build-Nummer von Windows auf diesem PC (CurrentBuildNumber), 0 wenn unbekannt.</summary>
+        public static int WindowsBuild()
+        {
+            try
+            {
+                using (var b = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+                using (var k = b.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                {
+                    int build;
+                    object v = k == null ? null : k.GetValue("CurrentBuildNumber");
+                    if (v != null && int.TryParse(v.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out build)) return build;
+                }
+            }
+            catch { }
+            return Environment.OSVersion.Version.Build;
+        }
+
+        /// <summary>
+        /// Letzte Fassung des Windows ADK, deren USMT laut Microsoft auch auf älteren Windows-Versionen läuft (10.1.26100,
+        /// Windows 10 und 11). Neuere Fassungen (z. B. 10.1.28000 für Windows 11 26H1 Arm64) nur auf mindestens ihrer eigenen
+        /// Windows-Build; sonst bricht ScanState mit 0xC0000139 ab.
+        /// </summary>
+        private const int LastDownlevelUsmtBuild = 26100;
+
+        /// <summary>Fehlertext, wenn diese USMT-Fassung auf diesem Windows nicht läuft, sonst null.</summary>
+        public static string BuildProblem(string dir)
+        {
+            int usmt;
+            try { usmt = FileVersionInfo.GetVersionInfo(System.IO.Path.Combine(dir, "scanstate.exe")).FileBuildPart; }
+            catch { return null; }
+            int windows = WindowsBuild();
+            if (usmt <= LastDownlevelUsmtBuild || windows <= 0 || usmt <= windows) return null;
+            return "USMT " + Version(dir) + " ist für eine neuere Windows-Version gebaut (Build " + usmt + ") als Windows auf diesem PC " +
+                "(Build " + windows + ") und läuft hier nicht. Bitte das Windows ADK verwenden, das zu Windows auf diesem PC passt: " +
+                "„USMT von Microsoft installieren“ lädt die passende Fassung; ein anderes installiertes ADK vorher deinstallieren.";
         }
     }
 
@@ -988,10 +1093,15 @@ namespace ProfilPilot
         }
     }
 
-    /// <summary>Authenticode-Signatur prüfen (WinVerifyTrust) und Herausgeber Microsoft verlangen.</summary>
+    /// <summary>
+    /// Authenticode-Signatur prüfen (WinVerifyTrust) und Herausgeber Microsoft verlangen. Trägt eine Datei keine eigene
+    /// Signatur, wird sie im Katalogspeicher von Windows gesucht (Katalogsignatur, z. B. Dateien des Windows ADK); der
+    /// Herausgeber wird aus der geprüften Signatur selbst gelesen (Signaturkette von WinVerifyTrust).
+    /// </summary>
     internal static class Signature
     {
         private static readonly Guid GenericVerifyV2 = new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
+        private const int TrustNoSignature = unchecked((int)0x800B0100);
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         private struct WinTrustFileInfo
@@ -1003,6 +1113,21 @@ namespace ProfilPilot
         }
 
         [StructLayout(LayoutKind.Sequential)]
+        private struct WinTrustCatalogInfo
+        {
+            public uint cbStruct;
+            public uint dwCatalogVersion;
+            public IntPtr pcwszCatalogFilePath;
+            public IntPtr pcwszMemberTag;
+            public IntPtr pcwszMemberFilePath;
+            public IntPtr hMemberFile;
+            public IntPtr pbCalculatedFileHash;
+            public uint cbCalculatedFileHash;
+            public IntPtr pcCatalogContext;
+            public IntPtr hCatAdmin;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         private struct WinTrustData
         {
             public uint cbStruct;
@@ -1011,7 +1136,7 @@ namespace ProfilPilot
             public uint dwUIChoice;
             public uint fdwRevocationChecks;
             public uint dwUnionChoice;
-            public IntPtr pFile;
+            public IntPtr pUnion;
             public uint dwStateAction;
             public IntPtr hWVTStateData;
             public IntPtr pwszURLReference;
@@ -1020,34 +1145,224 @@ namespace ProfilPilot
             public IntPtr pSignatureSettings;
         }
 
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct CatalogInfo
+        {
+            public uint cbStruct;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+            public string wszCatalogFile;
+        }
+
         [DllImport("wintrust.dll", CharSet = CharSet.Unicode)]
         private static extern int WinVerifyTrust(IntPtr hwnd, [MarshalAs(UnmanagedType.LPStruct)] Guid action, IntPtr data);
+        [DllImport("wintrust.dll")]
+        private static extern IntPtr WTHelperProvDataFromStateData(IntPtr hStateData);
+        [DllImport("wintrust.dll")]
+        private static extern IntPtr WTHelperGetProvSignerFromChain(IntPtr pProvData, uint idxSigner, bool fCounterSigner, uint idxCounterSigner);
+        [DllImport("wintrust.dll")]
+        private static extern IntPtr WTHelperGetProvCertFromChain(IntPtr pSgnr, uint idxCert);
 
+        [DllImport("wintrust.dll", SetLastError = true)]
+        private static extern bool CryptCATAdminAcquireContext(out IntPtr phCatAdmin, IntPtr pgSubsystem, uint dwFlags);
+        [DllImport("wintrust.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool CryptCATAdminAcquireContext2(out IntPtr phCatAdmin, IntPtr pgSubsystem, string pwszHashAlgorithm, IntPtr pStrongHashPolicy, uint dwFlags);
+        [DllImport("wintrust.dll", SetLastError = true)]
+        private static extern bool CryptCATAdminReleaseContext(IntPtr hCatAdmin, uint dwFlags);
+        [DllImport("wintrust.dll", SetLastError = true)]
+        private static extern bool CryptCATAdminCalcHashFromFileHandle(IntPtr hFile, ref uint pcbHash, byte[] pbHash, uint dwFlags);
+        [DllImport("wintrust.dll", SetLastError = true)]
+        private static extern bool CryptCATAdminCalcHashFromFileHandle2(IntPtr hCatAdmin, IntPtr hFile, ref uint pcbHash, byte[] pbHash, uint dwFlags);
+        [DllImport("wintrust.dll", SetLastError = true)]
+        private static extern IntPtr CryptCATAdminEnumCatalogFromHash(IntPtr hCatAdmin, byte[] pbHash, uint cbHash, uint dwFlags, IntPtr phPrevCatInfo);
+        [DllImport("wintrust.dll", SetLastError = true)]
+        private static extern bool CryptCATAdminReleaseCatalogContext(IntPtr hCatAdmin, IntPtr hCatInfo, uint dwFlags);
+        [DllImport("wintrust.dll", SetLastError = true)]
+        private static extern bool CryptCATCatalogInfoFromContext(IntPtr hCatInfo, ref CatalogInfo psCatInfo, uint dwFlags);
+
+        /// <summary>Gültige Signatur von Microsoft: eingebettet oder über einen Katalog im Katalogspeicher von Windows.</summary>
         public static bool IsMicrosoft(string path, out string why)
         {
+            bool unsigned;
+            if (Embedded(path, out why, out unsigned)) return true;
+            if (!unsigned) return false;
+            string catWhy;
+            if (Catalog(path, out catWhy)) return true;
+            why = "keine eigene Signatur; " + catWhy;
+            return false;
+        }
+
+        private static bool Embedded(string path, out string why, out bool unsigned)
+        {
             why = "";
-            IntPtr pPath = IntPtr.Zero, pFile = IntPtr.Zero, pData = IntPtr.Zero;
+            unsigned = false;
+            IntPtr pPath = IntPtr.Zero, pFile = IntPtr.Zero;
             try
             {
                 pPath = Marshal.StringToHGlobalUni(path);
                 var file = new WinTrustFileInfo { cbStruct = (uint)Marshal.SizeOf(typeof(WinTrustFileInfo)), pcwszFilePath = pPath };
                 pFile = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(WinTrustFileInfo)));
                 Marshal.StructureToPtr(file, pFile, false);
+                int result;
+                bool ok = Verify(1, pFile, out result, out why);    // WTD_CHOICE_FILE
+                unsigned = result == TrustNoSignature;
+                return ok;
+            }
+            catch (Exception ex)
+            {
+                why = ex.Message;
+                return false;
+            }
+            finally
+            {
+                if (pFile != IntPtr.Zero) Marshal.FreeHGlobal(pFile);
+                if (pPath != IntPtr.Zero) Marshal.FreeHGlobal(pPath);
+            }
+        }
+
+        /// <summary>Datei im Katalogspeicher suchen (SHA-256, dann SHA-1) und die Katalogsignatur prüfen.</summary>
+        private static bool Catalog(string path, out string why)
+        {
+            why = "auch nicht über einen Katalog von Windows signiert";
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                foreach (string algorithm in new[] { "SHA256", "SHA1" })
+                {
+                    IntPtr admin = IntPtr.Zero;
+                    bool modern = true;
+                    try
+                    {
+                        try
+                        {
+                            if (!CryptCATAdminAcquireContext2(out admin, IntPtr.Zero, algorithm, IntPtr.Zero, 0)) admin = IntPtr.Zero;
+                        }
+                        catch (EntryPointNotFoundException)
+                        {
+                            // Windows 7: nur SHA-1
+                            modern = false;
+                            if (algorithm != "SHA1" || !CryptCATAdminAcquireContext(out admin, IntPtr.Zero, 0)) admin = IntPtr.Zero;
+                        }
+                        if (admin == IntPtr.Zero) continue;
+                        fs.Position = 0;
+                        byte[] hash = new byte[64];
+                        uint size = (uint)hash.Length;
+                        IntPtr handle = fs.SafeFileHandle.DangerousGetHandle();
+                        bool hashed = modern
+                            ? CryptCATAdminCalcHashFromFileHandle2(admin, handle, ref size, hash, 0)
+                            : CryptCATAdminCalcHashFromFileHandle(handle, ref size, hash, 0);
+                        if (!hashed || size == 0 || size > hash.Length) continue;
+                        Array.Resize(ref hash, (int)size);
+                        string result;
+                        if (CatalogVerify(admin, path, hash, out result)) return true;
+                        if (result != null) why = result;
+                    }
+                    finally
+                    {
+                        if (admin != IntPtr.Zero) CryptCATAdminReleaseContext(admin, 0);
+                    }
+                }
+            }
+            return false;
+        }
+
+        /// <summary>Jeden Katalog mit diesem Hash prüfen, bis einer gültig von Microsoft signiert ist. null = kein Katalog gefunden.</summary>
+        private static bool CatalogVerify(IntPtr admin, string path, byte[] hash, out string why)
+        {
+            why = null;
+            string tag = BitConverter.ToString(hash).Replace("-", "");
+            IntPtr info = IntPtr.Zero;
+            IntPtr pHash = IntPtr.Zero, pTag = IntPtr.Zero, pMember = IntPtr.Zero;
+            try
+            {
+                pHash = Marshal.AllocHGlobal(hash.Length);
+                Marshal.Copy(hash, 0, pHash, hash.Length);
+                pTag = Marshal.StringToHGlobalUni(tag);
+                pMember = Marshal.StringToHGlobalUni(path);
+                IntPtr prev = IntPtr.Zero;
+                for (int n = 0; n < 32; n++)
+                {
+                    IntPtr prevBox = Marshal.AllocHGlobal(IntPtr.Size);
+                    try
+                    {
+                        Marshal.WriteIntPtr(prevBox, prev);
+                        info = CryptCATAdminEnumCatalogFromHash(admin, hash, (uint)hash.Length, 0, prev == IntPtr.Zero ? IntPtr.Zero : prevBox);
+                        // die Funktion gibt den vorigen Kontext selbst frei
+                    }
+                    finally { Marshal.FreeHGlobal(prevBox); }
+                    if (info == IntPtr.Zero) return false;
+                    prev = info;
+                    var ci = new CatalogInfo { cbStruct = (uint)Marshal.SizeOf(typeof(CatalogInfo)) };
+                    if (!CryptCATCatalogInfoFromContext(info, ref ci, 0) || string.IsNullOrEmpty(ci.wszCatalogFile)) continue;
+                    IntPtr pCat = IntPtr.Zero, pUnion = IntPtr.Zero;
+                    try
+                    {
+                        pCat = Marshal.StringToHGlobalUni(ci.wszCatalogFile);
+                        var cat = new WinTrustCatalogInfo
+                        {
+                            cbStruct = (uint)Marshal.SizeOf(typeof(WinTrustCatalogInfo)),
+                            pcwszCatalogFilePath = pCat,
+                            pcwszMemberTag = pTag,
+                            pcwszMemberFilePath = pMember,
+                            pbCalculatedFileHash = pHash,
+                            cbCalculatedFileHash = (uint)hash.Length,
+                            hCatAdmin = admin
+                        };
+                        pUnion = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(WinTrustCatalogInfo)));
+                        Marshal.StructureToPtr(cat, pUnion, false);
+                        int result;
+                        string catWhy;
+                        if (Verify(2, pUnion, out result, out catWhy)) return true;    // WTD_CHOICE_CATALOG
+                        why = "Katalog " + System.IO.Path.GetFileName(ci.wszCatalogFile) + ": " + catWhy;
+                    }
+                    finally
+                    {
+                        if (pUnion != IntPtr.Zero) Marshal.FreeHGlobal(pUnion);
+                        if (pCat != IntPtr.Zero) Marshal.FreeHGlobal(pCat);
+                    }
+                }
+                return false;
+            }
+            finally
+            {
+                if (info != IntPtr.Zero) CryptCATAdminReleaseCatalogContext(admin, info, 0);
+                if (pMember != IntPtr.Zero) Marshal.FreeHGlobal(pMember);
+                if (pTag != IntPtr.Zero) Marshal.FreeHGlobal(pTag);
+                if (pHash != IntPtr.Zero) Marshal.FreeHGlobal(pHash);
+            }
+        }
+
+        /// <summary>
+        /// WinVerifyTrust mit Zustand aufrufen und den Herausgeber aus dem Zertifikat des geprüften Signierers lesen
+        /// (keine zweite, getrennte Auswertung der Datei).
+        /// </summary>
+        private static bool Verify(uint choice, IntPtr pUnion, out int result, out string why)
+        {
+            why = "";
+            IntPtr pData = IntPtr.Zero;
+            bool opened = false;
+            try
+            {
                 var data = new WinTrustData
                 {
                     cbStruct = (uint)Marshal.SizeOf(typeof(WinTrustData)),
                     dwUIChoice = 2,       // WTD_UI_NONE
                     fdwRevocationChecks = 0,
-                    dwUnionChoice = 1,    // WTD_CHOICE_FILE
-                    pFile = pFile,
-                    dwStateAction = 0,
+                    dwUnionChoice = choice,
+                    pUnion = pUnion,
+                    dwStateAction = 1,    // WTD_STATEACTION_VERIFY
                     dwProvFlags = 0x1000  // WTD_CACHE_ONLY_URL_RETRIEVAL: keine Netzwerkabfragen
                 };
                 pData = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(WinTrustData)));
                 Marshal.StructureToPtr(data, pData, false);
-                int result = WinVerifyTrust(new IntPtr(-1), GenericVerifyV2, pData);
+                result = WinVerifyTrust(new IntPtr(-1), GenericVerifyV2, pData);
+                opened = true;
                 if (result != 0) { why = "Signatur ungültig oder fehlt, 0x" + result.ToString("X8"); return false; }
-                using (var cert = new X509Certificate2(X509Certificate.CreateFromSignedFile(path)))
+                var state = (WinTrustData)Marshal.PtrToStructure(pData, typeof(WinTrustData));
+                IntPtr provider = WTHelperProvDataFromStateData(state.hWVTStateData);
+                IntPtr signer = provider == IntPtr.Zero ? IntPtr.Zero : WTHelperGetProvSignerFromChain(provider, 0, false, 0);
+                IntPtr provCert = signer == IntPtr.Zero ? IntPtr.Zero : WTHelperGetProvCertFromChain(signer, 0);
+                IntPtr context = provCert == IntPtr.Zero ? IntPtr.Zero : Marshal.ReadIntPtr(provCert, IntPtr.Size);    // CRYPT_PROVIDER_CERT.pCert
+                if (context == IntPtr.Zero) { why = "Signierer nicht lesbar"; return false; }
+                using (var cert = new X509Certificate2(context))
                 {
                     foreach (string part in cert.Subject.Split(','))
                         if (part.Trim() == "O=Microsoft Corporation") return true;
@@ -1057,14 +1372,27 @@ namespace ProfilPilot
             }
             catch (Exception ex)
             {
+                result = -1;
                 why = ex.Message;
                 return false;
             }
             finally
             {
-                if (pData != IntPtr.Zero) Marshal.FreeHGlobal(pData);
-                if (pFile != IntPtr.Zero) Marshal.FreeHGlobal(pFile);
-                if (pPath != IntPtr.Zero) Marshal.FreeHGlobal(pPath);
+                if (pData != IntPtr.Zero)
+                {
+                    if (opened)
+                    {
+                        try
+                        {
+                            var close = (WinTrustData)Marshal.PtrToStructure(pData, typeof(WinTrustData));
+                            close.dwStateAction = 2;    // WTD_STATEACTION_CLOSE
+                            Marshal.StructureToPtr(close, pData, false);
+                            WinVerifyTrust(new IntPtr(-1), GenericVerifyV2, pData);
+                        }
+                        catch { }
+                    }
+                    Marshal.FreeHGlobal(pData);
+                }
             }
         }
     }

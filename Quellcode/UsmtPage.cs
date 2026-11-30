@@ -807,7 +807,7 @@ namespace ProfilPilot
                         " /v:5 " + Usmt.Quote("/l:" + Path.Combine(work, "GenConfig.log")), Path.Combine(work, "kein-fortschritt.log"), job);
                     if (code != 0 || !File.Exists(file))
                     {
-                        job.Error("ScanState /genconfig: " + Usmt.ExitText(code));
+                        job.Error("ScanState /genconfig: " + Usmt.ExitText(code) + "." + Usmt.ExitHint(code) + " Einzelheiten in GenConfig.log (Schaltfläche „USMT-Protokolle“).");
                         return "Umfang konnte nicht ermittelt werden – Einzelheiten im Protokoll.";
                     }
                     xml = SafeIo.ReadText(file, 16 * 1024 * 1024, System.Text.Encoding.UTF8); // ein Öffnen, Grenze beim Lesen
@@ -892,7 +892,7 @@ namespace ProfilPilot
             int code = Usmt.Run(work, "usmtutils.exe", args, Path.Combine(work, "kein-fortschritt.log"), job);
             if (code != 0)
             {
-                job.Error("Prüfung der Sicherung: " + Usmt.ExitText(code) + ". Die Sicherung ist möglicherweise beschädigt.");
+                job.Error("Prüfung der Sicherung: " + Usmt.ExitText(code) + "." + Usmt.ExitHint(code) + " Die Sicherung ist möglicherweise beschädigt.");
                 return false;
             }
             job.Log("Sicherung geprüft: keine Fehler.");
@@ -1041,7 +1041,7 @@ namespace ProfilPilot
                     int code = Usmt.Run(work, "scanstate.exe", args, Path.Combine(work, "ScanState-Fortschritt.log"), job);
                     if (code != 0)
                     {
-                        job.Error("ScanState: " + Usmt.ExitText(code) + ". Einzelheiten in ScanState.log (Schaltfläche „USMT-Protokolle“).");
+                        job.Error("ScanState: " + Usmt.ExitText(code) + "." + Usmt.ExitHint(code) + " Einzelheiten in ScanState.log (Schaltfläche „USMT-Protokolle“).");
                         return "Sichern fehlgeschlagen (" + Usmt.ExitText(code) + ") – Einzelheiten im Protokoll.";
                     }
                     if (!hardlink && !Verify(work, store, keyFile, job)) return "Gesichert, aber die Prüfung meldet Fehler – Einzelheiten im Protokoll.";
@@ -1156,7 +1156,7 @@ namespace ProfilPilot
                     int code = Usmt.Run(work, "loadstate.exe", args, Path.Combine(work, "LoadState-Fortschritt.log"), job);
                     if (code != 0)
                     {
-                        job.Error("LoadState: " + Usmt.ExitText(code) + ". Einzelheiten in LoadState.log (Schaltfläche „USMT-Protokolle“).");
+                        job.Error("LoadState: " + Usmt.ExitText(code) + "." + Usmt.ExitHint(code) + " Einzelheiten in LoadState.log (Schaltfläche „USMT-Protokolle“).");
                         return "Wiederherstellen fehlgeschlagen (" + Usmt.ExitText(code) + ") – Einzelheiten im Protokoll.";
                     }
                     job.Log("Fertig.");
@@ -1449,7 +1449,7 @@ namespace ProfilPilot
                             last = "Der Inhalt des Speichers hat sich seit der Rückfrage geändert.";
                         if (last != null) { job.Error(last); return "Nicht gelöscht – Einzelheiten im Protokoll."; }
                         int code = Usmt.Run(work, "usmtutils.exe", "/rd " + Usmt.Quote(store) + " /y", Path.Combine(work, "kein-fortschritt.log"), job);
-                        if (code != 0) { job.Error("UsmtUtils: " + Usmt.ExitText(code)); return "Löschen fehlgeschlagen – Einzelheiten im Protokoll."; }
+                        if (code != 0) { job.Error("UsmtUtils: " + Usmt.ExitText(code) + "." + Usmt.ExitHint(code)); return "Löschen fehlgeschlagen – Einzelheiten im Protokoll."; }
                     }
                     finally { KeepLogs(work, "Aufraeumen", job); Usmt.RemoveWork(work); }
                     job.Log("Gelöscht: " + store);
