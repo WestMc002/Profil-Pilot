@@ -208,6 +208,7 @@ namespace ProfilPilot
         {
             // nur der sichtbare Bildschirm: liegt das Fenster am Rand, wäre der Bereich daneben sonst schwarz
             var r = Rectangle.Intersect(Rectangle.Inflate(bounds, margin, margin), Screen.FromHandle(target).Bounds);
+            Diag("  vor der Aufnahme vorn: " + Describe(GetForegroundWindow()) + (GetForegroundWindow() == target ? " (Ziel)" : " (NICHT das Ziel)"));
             using (var onBlack = GrabOn(backdrop, r, Color.Black, target))
             {
                 using (var onWhite = GrabOn(backdrop, r, Color.White, target))
@@ -257,6 +258,7 @@ namespace ProfilPilot
         /// </summary>
         private static void ToFront(Form f)
         {
+            Diag("Aufnahme „" + f.Text + "“ 0x" + f.Handle.ToInt64().ToString("X") + ", vorn: " + Describe(GetForegroundWindow()));
             for (int attempt = 0; attempt < 2 && GetForegroundWindow() != f.Handle; attempt++)
             {
                 IntPtr fore = GetForegroundWindow();
@@ -264,6 +266,7 @@ namespace ProfilPilot
                 uint foreThread = fore == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fore, out pid);
                 uint ownThread = GetCurrentThreadId();
                 bool attached = foreThread != 0 && foreThread != ownThread && AttachThreadInput(ownThread, foreThread, true);
+                Diag("  Versuch " + (attempt + 1) + ": AttachThreadInput " + (attached ? "ok" : "nicht verbunden (Fehler " + Marshal.GetLastWin32Error() + ")"));
                 try
                 {
                     BringWindowToTop(f.Handle);
@@ -277,7 +280,51 @@ namespace ProfilPilot
                 Pump(300);
             }
             if (GetForegroundWindow() != f.Handle) ClickCaption(f);
+            Diag("Vorn nach ToFront: " + Describe(GetForegroundWindow()) + (GetForegroundWindow() == f.Handle ? " (Ziel)" : " (NICHT das Ziel)"));
         }
+
+        // ------------------------------------------------------------- Diagnose der Aktivierung (nur Screenshot-Modus)
+
+        private static string _diagFile;
+
+        /// <summary>
+        /// Protokoll für die Aktivierung der Fenster beim Aufnehmen: %TEMP%\Profil Pilot Screenshots.log (bei jedem Lauf neu).
+        /// Liegt nicht im Projektordner und kommt nicht auf GitHub.
+        /// </summary>
+        private static void Diag(string line)
+        {
+            try
+            {
+                if (_diagFile == null)
+                {
+                    _diagFile = Path.Combine(Path.GetTempPath(), "Profil Pilot Screenshots.log");
+                    File.WriteAllText(_diagFile, "Profil Pilot " + AppInfo.Version + " – Screenshots " + DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss") +
+                        "\r\n", new UTF8Encoding(false));
+                }
+                File.AppendAllText(_diagFile, DateTime.Now.ToString("HH:mm:ss.fff") + "  " + line + "\r\n", new UTF8Encoding(false));
+            }
+            catch { }
+        }
+
+        /// <summary>Fenster kurz beschreiben: Handle, Klasse, Titel und ob es zu Profil Pilot gehört.</summary>
+        private static string Describe(IntPtr h)
+        {
+            if (h == IntPtr.Zero) return "kein Fenster";
+            var cls = new StringBuilder(256);
+            var title = new StringBuilder(256);
+            GetClassName(h, cls, cls.Capacity);
+            GetWindowText(h, title, title.Capacity);
+            uint pid;
+            GetWindowThreadProcessId(h, out pid);
+            bool own = pid == (uint)Process.GetCurrentProcess().Id;
+            return "0x" + h.ToInt64().ToString("X") + " [" + cls + "] „" + title + "“" + (own ? " (Profil Pilot)" : " (Prozess " + pid + ")");
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr hWnd, StringBuilder name, int max);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int max);
 
         private static int _lastClick = Environment.TickCount - 100000;
 
@@ -296,6 +343,8 @@ namespace ProfilPilot
             mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); // MOUSEEVENTF_LEFTUP
             _lastClick = Environment.TickCount;
             Pump(400);
+            Diag("  Klick in die Titelleiste bei " + p.X + "," + p.Y + " (Fenster dort: " + Describe(WindowFromPoint(p)) + "), danach vorn: " +
+                Describe(GetForegroundWindow()));
             Cursor.Position = old;
             Pump(200);
         }
@@ -306,8 +355,11 @@ namespace ProfilPilot
         [DllImport("kernel32.dll")]
         private static extern uint GetCurrentThreadId();
 
-        [DllImport("user32.dll")]
+        [DllImport("user32.dll", SetLastError = true)]
         private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool attach);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr WindowFromPoint(Point p);
 
         [DllImport("user32.dll")]
         private static extern bool BringWindowToTop(IntPtr hWnd);

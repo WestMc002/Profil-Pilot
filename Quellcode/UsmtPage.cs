@@ -652,8 +652,8 @@ namespace ProfilPilot
         private async Task<bool> RunJob(string title, string folder, string logName, Func<Job, string> work)
         {
             var job = new Job { Folder = folder };
+            if (!_main.TryStartJob(job)) return false; // Update bestätigt: kein neuer Vorgang mehr
             _job = job;
-            _main.SetJob(job);
             UpdateState();
             _openLog.Visible = false;
             _openUsmtLogs.Visible = false;

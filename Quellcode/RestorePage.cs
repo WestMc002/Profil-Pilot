@@ -392,8 +392,8 @@ namespace ProfilPilot
             if (_previewCts != null) _previewCts.Cancel();
 
             var job = new Job { Servers = servers };
+            if (!Main.TryStartJob(job)) return; // Update bestätigt: kein neuer Vorgang mehr
             CurrentJob = job;
-            Main.SetJob(job);
             SetRunning(true);
             Run.Start(job);
             string folder = _folder;

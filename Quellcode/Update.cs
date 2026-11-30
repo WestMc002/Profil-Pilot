@@ -752,6 +752,12 @@ namespace ProfilPilot
         private const string Running = "Ein Update läuft bereits.";
 
         /// <summary>
+        /// Prüfung unmittelbar vor dem Start des Update-Skripts (läuft im Hintergrund-Thread): null = nichts läuft,
+        /// sonst der Grund, warum das Update verschoben wird. Gesetzt vom Hauptfenster für die Dauer der Installation.
+        /// </summary>
+        public static volatile Func<string> BeforeStart;
+
+        /// <summary>
         /// Name der Sperre, die Update- und Reparatur-Skript bis zum Ende des Dateiaustauschs bzw. der Rücksicherung
         /// halten: sitzungsübergreifend (Global\) und je Installationsziel. Profil Pilot hält sie selbst nur kurz zum Aufräumen.
         /// </summary>
@@ -878,6 +884,16 @@ namespace ProfilPilot
             Var(vars, "ScriptFile", scriptFile);
             Var(vars, "ScriptHash", scriptHash);
             ProcessStartInfo start = PowerShell(vars + InstallLoader);
+            // unmittelbar vor dem Start des Skripts noch einmal prüfen, ob doch ein Vorgang läuft (Regel „Hintergrundarbeit
+            // vor dem Beenden“, Vorbild Sync Pilot 1.113 bzw. Wake on LAN 1.85): dann nichts starten, das Programm läuft weiter
+            Func<string> check = BeforeStart;
+            string still = check != null ? check() : null;
+            if (still != null)
+            {
+                var later = new Exception("Update verschoben: " + still);
+                later.Data["Verschoben"] = true;
+                throw later;
+            }
             if (!elevated)
             {
                 Process.Start(start);

@@ -291,8 +291,10 @@ aktualisieren“.
 prüfen“): Findet die automatische Prüfung eine neue Version, wird sie ohne
 Rückfrage installiert und Profil Pilot startet neu. Läuft gerade eine Sicherung
 oder Wiederherstellung oder ist ein Dialog offen, wartet es und versucht es alle
-5 Minuten erneut. Liegt Profil Pilot unter „Programme“, fragt Windows bei jedem
-Update nach Administratorrechten.
+5 Minuten erneut. Ab der Bestätigung eines Updates lässt sich kein neuer
+Vorgang mehr starten; unmittelbar vor dem Beenden prüft Profil Pilot noch
+einmal, dass nichts läuft, sonst wird das Update verschoben. Liegt Profil Pilot
+unter „Programme“, fragt Windows bei jedem Update nach Administratorrechten.
 
 Signatur: Jedes Release enthält neben dem ZIP ein vom Herausgeber signiertes
 Manifest mit der Prüfsumme. Profil Pilot installiert ein Update nur, wenn diese

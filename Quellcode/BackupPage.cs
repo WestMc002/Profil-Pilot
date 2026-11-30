@@ -537,8 +537,8 @@ namespace ProfilPilot
             await StopMeasureAsync();
             var filter = CurrentFilter();
             var job = new Job();
+            if (!Main.TryStartJob(job)) return; // Update bestätigt: kein neuer Vorgang mehr
             CurrentJob = job;
-            Main.SetJob(job);
             SetRunning(true);
             Run.Start(job);
             var watch = Stopwatch.StartNew();

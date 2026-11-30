@@ -31,7 +31,6 @@ namespace ProfilPilot
         private readonly System.Windows.Forms.Timer _navHover = new System.Windows.Forms.Timer { Interval = 400 };
         private Page _current;
         private bool _navOpen, _navMenuOpen, _userNavigated, _closeWhenDone;
-        private Job _job;
         private readonly bool _demo;
         /// <summary>
         /// Läuft mit Administratorrechten (Neustart für USMT): nur die USMT-Seite. Kopiermodus, „Vor dem Umzug“ und alle
@@ -201,8 +200,31 @@ namespace ProfilPilot
 
         // ================================================================== Vorgänge
 
-        /// <summary>Läuft gerade eine Sicherung oder Wiederherstellung?</summary>
-        public bool Busy { get { return _job != null; } }
+        /// <summary>
+        /// Läuft gerade eine Sicherung oder Wiederherstellung, oder ist ein Update bestätigt (dann startet kein neuer Vorgang
+        /// mehr, Regel „Hintergrundarbeit vor dem Beenden“)?
+        /// </summary>
+        public bool Busy { get { return _job != null || _updateGate; } }
+
+        private volatile Job _job;
+        private volatile bool _updateGate;
+
+        /// <summary>
+        /// Vorgang anmelden. Ab der Bestätigung eines Updates nicht mehr möglich (false, mit Hinweis): Das Programm wird gleich
+        /// beendet, ein neuer Vorgang würde mittendrin abgebrochen.
+        /// </summary>
+        public bool TryStartJob(Job job)
+        {
+            if (_updateGate)
+            {
+                MessageBox.Show(this, "Profil Pilot wird gerade aktualisiert und startet gleich neu. Bitte danach erneut starten.",
+                    Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return false;
+            }
+            if (_job != null) return false;
+            SetJob(job);
+            return true;
+        }
 
         public void SetJob(Job job)
         {
@@ -261,7 +283,7 @@ namespace ProfilPilot
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (Busy && !_exitForUpdate)
+            if (_job != null && !_exitForUpdate)
             {
                 e.Cancel = true;
                 if (MessageBox.Show(this, "Es läuft gerade ein Vorgang.\r\n\r\nAbbrechen und Profil Pilot beenden?", Ui.AppName,
@@ -614,6 +636,10 @@ namespace ProfilPilot
             if (!automatic && MessageBox.Show(this, "Profil Pilot wird beendet, auf Version " + info.Version + " aktualisiert und neu gestartet.\r\n" +
                 "Einstellungen und Sicherungen bleiben erhalten.\r\n\r\nJetzt aktualisieren?", "Update", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             if (Busy) return; // während der Rückfrage gestartet
+            // ab hier startet kein neuer Vorgang mehr (Regel „Hintergrundarbeit vor dem Beenden“); unmittelbar vor dem Start
+            // des Update-Skripts wird noch einmal geprüft
+            _updateGate = true;
+            UpdateCheck.BeforeStart = () => _job != null ? "Es läuft gerade ein Vorgang." : null;
             _installing = true;
             foreach (var b in new[] { _updateBar.Install, _updateBar.Page, _updateBar.Later }) b.Enabled = false;
             string barText = _updateBar.Text;
@@ -627,10 +653,20 @@ namespace ProfilPilot
             }
             catch (Exception ex)
             {
+                UpdateCheck.BeforeStart = null;
+                _updateGate = false;
                 _updateBar.Text = barText;
                 foreach (var b in new[] { _updateBar.Page, _updateBar.Later }) b.Enabled = true;
                 _updateBar.Install.Enabled = UpdateCheck.CanInstall(info) || UpdateCheck.RepairPending;
                 _installing = false;
+                if (ex.Data.Contains("Verschoben"))
+                {
+                    // doch noch ein Vorgang: verschieben; automatisch erneut, sobald er fertig ist (SetJob ruft TryAutoUpdate)
+                    ErrorLog.Add("Update", ex.Message);
+                    if (!automatic)
+                        MessageBox.Show(this, "Es läuft gerade ein Vorgang. Bitte erst danach aktualisieren.", "Update", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
                 if (automatic)
                 {
                     // automatisch: keine Meldung – Hinweisleiste bleibt, Kurzmeldung mit „Details“ steht im Info-Fenster
