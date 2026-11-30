@@ -248,57 +248,75 @@ namespace ProfilPilot
         [DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();
 
-        [DllImport("user32.dll")]
-        private static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
-
         /// <summary>
         /// Fenster wirklich in den Vordergrund holen, damit die Titelleiste aktiv gezeichnet wird. Windows lässt das einem
-        /// Programm, das gerade nicht vorn ist, nur nach einer Tastatureingabe zu – deshalb ein kurzes Alt (ohne Wirkung).
+        /// Programm, das gerade nicht vorn ist (Start aus der Erstellen.bat), nur eingeschränkt zu. Reihenfolge:
+        /// 1. SetForegroundWindow mit der Eingabe-Warteschlange des aktuellen Vordergrundfensters verbunden (AttachThreadInput),
+        /// 2. ein einzelner Mausklick in die freie Mitte der eigenen Titelleiste – echte Eingabe darf immer aktivieren.
+        /// Ein Abfangen von WM_NCACTIVATE wirkt unter Windows 11 nicht: die Titelleiste zeichnet DWM nach dem echten Zustand.
         /// </summary>
         private static void ToFront(Form f)
         {
-            for (int attempt = 0; attempt < 3 && GetForegroundWindow() != f.Handle; attempt++)
+            for (int attempt = 0; attempt < 2 && GetForegroundWindow() != f.Handle; attempt++)
             {
-                keybd_event(0x12, 0, 0, UIntPtr.Zero);      // Alt drücken
-                keybd_event(0x12, 0, 0x0002, UIntPtr.Zero); // Alt loslassen
-                SetForegroundWindow(f.Handle);
-                f.Activate();
+                IntPtr fore = GetForegroundWindow();
+                uint pid;
+                uint foreThread = fore == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fore, out pid);
+                uint ownThread = GetCurrentThreadId();
+                bool attached = foreThread != 0 && foreThread != ownThread && AttachThreadInput(ownThread, foreThread, true);
+                try
+                {
+                    BringWindowToTop(f.Handle);
+                    SetForegroundWindow(f.Handle);
+                    f.Activate();
+                }
+                finally
+                {
+                    if (attached) AttachThreadInput(ownThread, foreThread, false);
+                }
                 Pump(300);
             }
-            // Lässt Windows das Fenster trotzdem nicht nach vorn (Start aus der Erstellen.bat), die Titelleiste dauerhaft als
-            // aktiv zeichnen lassen: Ein einzelnes WM_NCACTIVATE mit TRUE überschreibt Windows sofort wieder, deshalb jedes
-            // WM_NCACTIVATE dieses Fensters abfangen und als „aktiv“ weitergeben (nur im Screenshot-Modus)
-            if (GetForegroundWindow() != f.Handle)
-            {
-                if (!CaptionActive.Attached(f.Handle)) new CaptionActive(f);
-                SendMessage(f.Handle, 0x0086, (IntPtr)1, IntPtr.Zero);
-                Pump(200);
-            }
+            if (GetForegroundWindow() != f.Handle) ClickCaption(f);
         }
 
-        /// <summary>Hält die Titelleiste eines Fensters im Screenshot-Modus aktiv (WM_NCACTIVATE immer mit TRUE).</summary>
-        private sealed class CaptionActive : NativeWindow
+        private static int _lastClick = Environment.TickCount - 100000;
+
+        /// <summary>Einmal in die freie Mitte der Titelleiste klicken (kein Doppelklick: sonst würde das Fenster maximiert).</summary>
+        private static void ClickCaption(Form f)
         {
-            private static readonly System.Collections.Generic.HashSet<IntPtr> All = new System.Collections.Generic.HashSet<IntPtr>();
-
-            public static bool Attached(IntPtr handle) { return All.Contains(handle); }
-
-            public CaptionActive(Form f)
-            {
-                AssignHandle(f.Handle);
-                All.Add(f.Handle);
-                f.HandleDestroyed += (sender, e) => { All.Remove(Handle); ReleaseHandle(); };
-            }
-
-            protected override void WndProc(ref Message m)
-            {
-                if (m.Msg == 0x0086) m.WParam = (IntPtr)1; // WM_NCACTIVATE: immer als aktiv zeichnen
-                base.WndProc(ref m);
-            }
+            Rectangle frame = FrameBounds(f);
+            var p = new Point(frame.Left + frame.Width / 2, frame.Top + S(f, 16));
+            if (!frame.Contains(p)) return;
+            int wait = (int)GetDoubleClickTime() + 200 - (Environment.TickCount - _lastClick);
+            if (wait > 0) Pump(wait);
+            Point old = Cursor.Position;
+            Cursor.Position = p;
+            Pump(100);
+            mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); // MOUSEEVENTF_LEFTDOWN
+            mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); // MOUSEEVENTF_LEFTUP
+            _lastClick = Environment.TickCount;
+            Pump(400);
+            Cursor.Position = old;
+            Pump(200);
         }
 
         [DllImport("user32.dll")]
-        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+        [DllImport("kernel32.dll")]
+        private static extern uint GetCurrentThreadId();
+
+        [DllImport("user32.dll")]
+        private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool attach);
+
+        [DllImport("user32.dll")]
+        private static extern bool BringWindowToTop(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetDoubleClickTime();
+
+        [DllImport("user32.dll")]
+        private static extern void mouse_event(uint flags, int dx, int dy, int data, UIntPtr extra);
 
         private static Bitmap Grab(Rectangle r)
         {

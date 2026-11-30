@@ -357,9 +357,9 @@ namespace ProfilPilot
         }
 
         /// <summary>Feste Breite in Pixeln (0 = nach dem Text). Für Auswahlfelder und Knöpfe mit wechselndem Text.</summary>
-        public int FixedWidth;
+        public int FixedWidth { get; set; }
         /// <summary>Symbol und Text links statt mittig (bei FixedWidth: Symbole mehrerer Knöpfe stehen untereinander).</summary>
-        public bool AlignLeft;
+        public bool AlignLeft { get; set; }
 
         public void UpdateSize()
         {

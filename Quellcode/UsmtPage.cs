@@ -1039,7 +1039,9 @@ namespace ProfilPilot
                     }
                     job.Phase = "ScanState";
                     int code = Usmt.Run(work, "scanstate.exe", args, Path.Combine(work, "ScanState-Fortschritt.log"), job);
-                    if (code != 0)
+                    if (code == Usmt.ErrorsSkipped)
+                        job.Warn("ScanState: " + Usmt.ExitText(code) + ". Diese Dateien oder Einstellungen fehlen in der Sicherung – Einzelheiten in ScanState.log (Schaltfläche „USMT-Protokolle“).");
+                    else if (code != 0)
                     {
                         job.Error("ScanState: " + Usmt.ExitText(code) + "." + Usmt.ExitHint(code) + " Einzelheiten in ScanState.log (Schaltfläche „USMT-Protokolle“).");
                         return "Sichern fehlgeschlagen (" + Usmt.ExitText(code) + ") – Einzelheiten im Protokoll.";
@@ -1056,7 +1058,8 @@ namespace ProfilPilot
                     info.Complete = true;
                     info.Save(store);
                     job.Log("Fertig. Speicherort: " + store);
-                    return "Fertig: Profil von " + profile.Account + " gesichert. Jetzt den PC in die neue Domäne aufnehmen und Schritt 2 ausführen.";
+                    return "Fertig: Profil von " + profile.Account + " gesichert" + (code == Usmt.ErrorsSkipped ? " (einzelne Fehler übersprungen, siehe Protokoll)" : "") +
+                        ". Jetzt den PC in die neue Domäne aufnehmen und Schritt 2 ausführen.";
                 }
                 finally { KeepLogs(work, "Sichern", job); Usmt.RemoveWork(work); }
             }));
@@ -1154,13 +1157,16 @@ namespace ProfilPilot
                         (configFile != null ? " " + Usmt.Quote("/config:" + configFile) : "");
                     job.Phase = "LoadState";
                     int code = Usmt.Run(work, "loadstate.exe", args, Path.Combine(work, "LoadState-Fortschritt.log"), job);
-                    if (code != 0)
+                    if (code == Usmt.ErrorsSkipped)
+                        job.Warn("LoadState: " + Usmt.ExitText(code) + ". Diese Dateien oder Einstellungen wurden nicht übernommen – Einzelheiten in LoadState.log (Schaltfläche „USMT-Protokolle“).");
+                    else if (code != 0)
                     {
                         job.Error("LoadState: " + Usmt.ExitText(code) + "." + Usmt.ExitHint(code) + " Einzelheiten in LoadState.log (Schaltfläche „USMT-Protokolle“).");
                         return "Wiederherstellen fehlgeschlagen (" + Usmt.ExitText(code) + ") – Einzelheiten im Protokoll.";
                     }
                     job.Log("Fertig.");
-                    return "Fertig: " + newAcc + " kann sich jetzt anmelden. Danach prüfen und Schritt 3 (Aufräumen) ausführen.";
+                    return "Fertig: " + newAcc + " kann sich jetzt anmelden" + (code == Usmt.ErrorsSkipped ? " (einzelne Fehler übersprungen, siehe Protokoll)" : "") +
+                        ". Danach prüfen und Schritt 3 (Aufräumen) ausführen.";
                 }
                 finally { KeepLogs(work, "Wiederherstellen", job); Usmt.RemoveWork(work); }
             }));

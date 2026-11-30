@@ -641,16 +641,9 @@ namespace ProfilPilot
             job.Log(exe + " " + args);
             using (var p = new Process { StartInfo = psi })
             {
-                DataReceivedEventHandler log = (s, e) =>
-                {
-                    string line = e.Data;
-                    if (!string.IsNullOrWhiteSpace(line)) job.Log("  " + line.Trim());
-                };
-                p.OutputDataReceived += log;
-                p.ErrorDataReceived += log;
                 p.Start();
-                p.BeginOutputReadLine();
-                p.BeginErrorReadLine();
+                var outPump = PumpOutput(p.StandardOutput.BaseStream, oem, job);
+                var errPump = PumpOutput(p.StandardError.BaseStream, oem, job);
                 while (!p.WaitForExit(500))
                 {
                     ReadProgress(progressFile, job);
@@ -659,13 +652,71 @@ namespace ProfilPilot
                         job.Log(exe + " wird beendet …");
                         try { p.Kill(); } catch { }
                         p.WaitForExit(15000);
+                        outPump.Join(2000);
+                        errPump.Join(2000);
                         throw new OperationCanceledException();
                     }
                 }
-                p.WaitForExit(); // auch die umgeleitete Ausgabe vollständig lesen
+                p.WaitForExit();
+                outPump.Join(10000); // auch die umgeleitete Ausgabe vollständig lesen
+                errPump.Join(10000);
                 ReadProgress(progressFile, job);
                 return p.ExitCode;
             }
+        }
+
+        /// <summary>Fortschrittszeilen der Konsole („(1 of 2):  42% done“, „… - 1200 files“): stehen schon in der Fortschrittsanzeige.</summary>
+        private static readonly Regex ConsoleNoise = new Regex(@"(\(\d+ of \d+\):\s*\d+% done|\s-\s\d+ files)$", RegexOptions.CultureInvariant, RxTimeout);
+
+        /// <summary>
+        /// Konsolenausgabe von USMT zeilenweise ins Protokoll. Neuere Fassungen schreiben UTF-16 (erkannt an BOM oder
+        /// Nullbyte im ersten Zeichen), ältere die OEM-Codepage. Fortschrittszeilen werden ausgelassen.
+        /// </summary>
+        private static System.Threading.Thread PumpOutput(Stream stream, Encoding oem, Job job)
+        {
+            var t = new System.Threading.Thread(() =>
+            {
+                var buffer = new byte[8192];
+                Decoder decoder = null;
+                var current = new StringBuilder();
+                Action flush = () =>
+                {
+                    string text = current.ToString().Trim();
+                    current.Length = 0;
+                    if (text.Length == 0) return;
+                    try { if (ConsoleNoise.IsMatch(text)) return; }
+                    catch (RegexMatchTimeoutException) { }
+                    job.Log("  " + text);
+                };
+                try
+                {
+                    int read;
+                    while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        int offset = 0;
+                        if (decoder == null)
+                        {
+                            bool bom = read >= 2 && buffer[0] == 0xFF && buffer[1] == 0xFE;
+                            bool wide = bom || read >= 2 && buffer[0] != 0 && buffer[1] == 0;
+                            decoder = (wide ? Encoding.Unicode : oem).GetDecoder();
+                            if (bom) offset = 2;
+                        }
+                        var chars = new char[read + 2];
+                        int count = decoder.GetChars(buffer, offset, read - offset, chars, 0);
+                        for (int i = 0; i < count; i++)
+                        {
+                            char c = chars[i];
+                            if (c == '\r' || c == '\n') flush();
+                            else if (c != '\0') current.Append(c);
+                        }
+                    }
+                }
+                catch { }
+                flush();
+            });
+            t.IsBackground = true;
+            t.Start();
+            return t;
         }
 
         /// <summary>Letzten Stand aus der Fortschrittsdatei von USMT lesen (Zeilen „…, Schlüssel, Wert“).</summary>
@@ -721,6 +772,12 @@ namespace ProfilPilot
             return Job.Clean(v).Length > 40 ? "" : Job.Clean(v);
         }
 
+        /// <summary>
+        /// Rückgabewert 3 (USMT_WOULD_HAVE_FAILED): Lauf abgeschlossen, mindestens ein Fehler wegen /c übersprungen
+        /// (z. B. gesperrte Datei). Kein Abbruch, aber ein Hinweis.
+        /// </summary>
+        public const int ErrorsSkipped = 3;
+
         /// <summary>Rückgabewert von USMT in Worten (bekannte Werte, sonst nur die Zahl).</summary>
         public static string ExitText(int code)
         {
@@ -728,6 +785,7 @@ namespace ProfilPilot
             {
                 case 0: return "erfolgreich";
                 case 3010: return "erfolgreich, Neustart nötig";
+                case ErrorsSkipped: return "abgeschlossen, einzelne Fehler übersprungen (/c)";
                 case 2: return "abgebrochen";
                 case 11: return "ungültige Angaben auf der Befehlszeile";
                 case 34: return "keine ausreichenden Rechte";
