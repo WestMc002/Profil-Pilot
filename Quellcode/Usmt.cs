@@ -346,6 +346,7 @@ namespace ProfilPilot
                 Protect.CreateDir(dir, false);
                 foreach (var f in logs) f.CopyTo(System.IO.Path.Combine(dir, f.Name), false);
                 job.Log("USMT-Protokolle: " + dir);
+                ErrorReport(dir, job);
                 return dir;
             }
             catch (Exception ex)
@@ -353,6 +354,186 @@ namespace ProfilPilot
                 job.Warn("USMT-Protokolle konnten nicht aufbewahrt werden: " + ex.Message);
                 return null;
             }
+        }
+
+        /// <summary>
+        /// Regeldatei, die alle anderen lokalen Laufwerke (außer dem Systemlaufwerk und dem Laufwerk des Profils) von der
+        /// Sicherung ausschließt. MigDocs.xml sucht sonst auf allen lokalen Laufwerken nach Benutzerdaten und nimmt z. B. ganze
+        /// Spielebibliotheken mit. unconditionalExclude gilt unabhängig von allen Regeln zum Einschließen. Ergebnis: Pfad der
+        /// Datei im Arbeitsordner oder null, wenn es keine anderen lokalen Laufwerke gibt.
+        /// </summary>
+        public static string WriteDriveExclusion(string work, string profilePath, Job job)
+        {
+            string system = System.IO.Path.GetPathRoot(Environment.SystemDirectory);
+            string profileRoot = System.IO.Path.GetPathRoot(profilePath);
+            var drives = new List<string>();
+            foreach (var d in DriveInfo.GetDrives())
+            {
+                try
+                {
+                    if (d.DriveType != DriveType.Fixed && d.DriveType != DriveType.Removable) continue;
+                    string root = d.Name;
+                    if (root.Length != 3 || root[1] != ':' || !char.IsLetter(root[0])) continue;
+                    if (string.Equals(root, system, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(root, profileRoot, StringComparison.OrdinalIgnoreCase)) continue;
+                    drives.Add(root.Substring(0, 2).ToUpperInvariant());
+                }
+                catch { }
+            }
+            if (drives.Count == 0) return null;
+            var xml = new StringBuilder();
+            xml.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n");
+            xml.Append("<migration urlid=\"http://www.microsoft.com/migration/1.0/migxmlext/profilpilotlaufwerke\">\r\n");
+            xml.Append("  <component type=\"Documents\" context=\"UserAndSystem\">\r\n");
+            xml.Append("    <displayName>Profil Pilot: andere Laufwerke ausschließen</displayName>\r\n");
+            xml.Append("    <role role=\"Data\">\r\n      <rules>\r\n        <unconditionalExclude>\r\n          <objectSet>\r\n");
+            foreach (string drive in drives)
+                xml.Append("            <pattern type=\"File\">").Append(drive).Append("\\* [*]</pattern>\r\n");
+            xml.Append("          </objectSet>\r\n        </unconditionalExclude>\r\n      </rules>\r\n    </role>\r\n  </component>\r\n</migration>\r\n");
+            string file = System.IO.Path.Combine(work, "ProfilPilot-Laufwerke.xml");
+            WriteNew(file, new UTF8Encoding(false).GetBytes(xml.ToString()));
+            job.Log("Andere Laufwerke ausgeschlossen: " + string.Join(", ", drives) + ".");
+            return file;
+        }
+
+        /// <summary>Name des Fehlerberichts im Protokollordner (wird unter „USMT-Protokolle“ zuerst angeboten).</summary>
+        public const string ReportFile = "Fehlerbericht.txt";
+
+        private const int ReportExamples = 5, ReportGroups = 500, ReportLineMax = 4096;
+        private static readonly Regex ReportBracket = new Regex(@"\[[^\]\r\n]{0,1024}\]", RegexOptions.CultureInvariant, RxTimeout);
+        private static readonly Regex ReportPath = new Regex(@"(?:[A-Za-z]:\\|\\\\)[^\s,;""']*", RegexOptions.CultureInvariant, RxTimeout);
+        private static readonly Regex ReportReg = new Regex(@"\bHK(?:LM|CU|U|CR|CC|EY_[A-Z_]+)\\[^\s,;""']*", RegexOptions.CultureInvariant, RxTimeout);
+        private static readonly Regex ReportGle = new Regex(@"gle=0x([0-9A-Fa-f]{1,8})", RegexOptions.CultureInvariant, RxTimeout);
+
+        private sealed class ReportGroup
+        {
+            public string Key;
+            public string Category;
+            public int Count;
+            public readonly List<string> Examples = new List<string>();
+        }
+
+        /// <summary>
+        /// Umzugsbericht: Fehler aus ScanState.log bzw. LoadState.log nach Art zusammenfassen (Pfade, Registry-Pfade und Objekte
+        /// in eckigen Klammern durch Platzhalter ersetzt), mit Anzahl und bis zu fünf Beispielen je Art. Der Bericht liegt im
+        /// geschützten Protokollordner (nur Administratoren), denn die Beispiele nennen Pfade. Ins normale Protokoll kommen nur
+        /// Anzahlen je Fehlercode, keine Pfade oder Namen.
+        /// </summary>
+        private static void ErrorReport(string dir, Job job)
+        {
+            try
+            {
+                var text = new StringBuilder();
+                bool any = false;
+                foreach (string name in new[] { "ScanState.log", "LoadState.log" })
+                {
+                    string file = System.IO.Path.Combine(dir, name);
+                    if (!File.Exists(file)) continue;
+                    any = true;
+                    int errors = 0, warnings = 0;
+                    var groups = new Dictionary<string, ReportGroup>(StringComparer.Ordinal);
+                    var other = new ReportGroup { Key = "(weitere Fehlerarten, nicht einzeln aufgeführt)", Category = "" };
+                    // USMT schreibt seine Logs in der OEM-Codepage (ohne BOM); mit BOM gilt die angegebene Kodierung
+                    Encoding oem;
+                    try { oem = Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage); }
+                    catch { oem = Encoding.Default; }
+                    using (var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read), oem, true))
+                    {
+                        string line;
+                        while ((line = reader.ReadLine()) != null)
+                        {
+                            int at = line.IndexOf(", Error ", StringComparison.Ordinal);
+                            if (at < 0)
+                            {
+                                if (line.IndexOf(", Warning ", StringComparison.Ordinal) >= 0) warnings++;
+                                continue;
+                            }
+                            errors++;
+                            string rest = line.Substring(at + 8).Trim();
+                            if (rest.Length > ReportLineMax) rest = rest.Substring(0, ReportLineMax) + " …";
+                            string code = "";
+                            if (rest.StartsWith("[0x", StringComparison.Ordinal))
+                            {
+                                int end = rest.IndexOf(']');
+                                if (end > 0 && end < 20) { code = rest.Substring(0, end + 1); rest = rest.Substring(end + 1).Trim(); }
+                            }
+                            string key, category;
+                            try
+                            {
+                                Match gle = ReportGle.Match(rest);
+                                category = (code + (gle.Success ? " Windows-Fehler " + Convert.ToInt32(gle.Groups[1].Value, 16) : "")).Trim();
+                                key = ReportBracket.Replace(rest, "[…]");
+                                key = ReportReg.Replace(key, "<Registry>");
+                                key = ReportPath.Replace(key, "<Pfad>");
+                            }
+                            catch (RegexMatchTimeoutException)
+                            {
+                                category = code;
+                                key = "(nicht auswertbar)";
+                            }
+                            if (category.Length == 0) category = "ohne Code";
+                            key = category + " | " + key;
+                            ReportGroup g;
+                            if (!groups.TryGetValue(key, out g))
+                            {
+                                if (groups.Count >= ReportGroups) g = other;
+                                else groups[key] = g = new ReportGroup { Key = key, Category = category };
+                            }
+                            g.Count++;
+                            if (g.Examples.Count < ReportExamples) g.Examples.Add(rest);
+                        }
+                    }
+                    var list = groups.Values.OrderByDescending(x => x.Count).ToList();
+                    if (other.Count > 0) list.Add(other);
+                    text.Append(name).Append(": ").Append(errors).Append(" Fehler, ").Append(warnings).Append(" Warnungen\r\n");
+                    text.Append(new string('=', 78)).Append("\r\n");
+                    foreach (var g in list)
+                    {
+                        text.Append("\r\n").Append(g.Count.ToString(CultureInfo.InvariantCulture).PadLeft(6)).Append(" ×  ").Append(g.Key).Append("\r\n");
+                        foreach (string example in g.Examples) text.Append("          z. B. ").Append(example).Append("\r\n");
+                    }
+                    text.Append("\r\n\r\n");
+                    // ins normale Protokoll: nur Anzahlen je Fehlercode (keine Pfade, keine Namen)
+                    if (errors > 0)
+                    {
+                        var codes = list.GroupBy(x => x.Category).Select(x => new { Code = x.Key, Count = x.Sum(y => y.Count) })
+                            .OrderByDescending(x => x.Count).Take(5)
+                            .Select(x => x.Count + " × " + (x.Code.Length == 0 ? "sonstige" : x.Code) + Meaning(x.Code));
+                        job.Log("Fehlerbericht " + name + ": " + errors + " Fehler – " + string.Join("; ", codes) + ". Einzelheiten in " + ReportFile +
+                            " (Schaltfläche „USMT-Protokolle“).");
+                    }
+                }
+                if (!any) return;
+                string header = "Profil Pilot " + AppInfo.Version + " – Fehlerbericht vom " + DateTime.Now.ToString("dd.MM.yyyy HH:mm", CultureInfo.GetCultureInfo("de-DE")) + "\r\n" +
+                    "Gleichartige Fehler sind zusammengefasst (Pfade als <Pfad>, Registry-Pfade als <Registry>, Objekte als […]), mit bis zu " +
+                    ReportExamples + " Beispielen.\r\n\r\n";
+                using (var fs = new FileStream(System.IO.Path.Combine(dir, ReportFile), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    byte[] bytes = new UTF8Encoding(true).GetBytes(header + text);
+                    fs.Write(bytes, 0, bytes.Length);
+                }
+            }
+            catch (Exception ex)
+            {
+                job.Warn("Fehlerbericht konnte nicht erstellt werden: " + ex.Message);
+            }
+        }
+
+        /// <summary>Bekannte Windows-Fehler kurz erklärt (für das Protokoll).</summary>
+        private static string Meaning(string category)
+        {
+            int at = category.IndexOf("Windows-Fehler ", StringComparison.Ordinal);
+            if (at < 0) return "";
+            switch (category.Substring(at + 15))
+            {
+                case "2": case "3": return " (nicht gefunden)";
+                case "5": return " (Zugriff verweigert)";
+                case "32": case "33": return " (Datei in Benutzung)";
+                case "112": return " (Datenträger voll)";
+                case "362": case "388": case "395": case "396": case "397": case "398": case "399": case "400": return " (Clouddatei, z. B. OneDrive)";
+                case "1920": return " (Datei nicht zugänglich)";
+            }
+            return "";
         }
 
         /// <summary>Neuer, nur für Administratoren beschreibbarer Arbeitsordner unter %ProgramData%.</summary>
@@ -669,15 +850,17 @@ namespace ProfilPilot
         private static readonly Regex ConsoleNoise = new Regex(@"(\(\d+ of \d+\):\s*\d+% done|\s-\s\d+ files)$", RegexOptions.CultureInvariant, RxTimeout);
 
         /// <summary>
-        /// Konsolenausgabe von USMT zeilenweise ins Protokoll. Neuere Fassungen schreiben UTF-16 (erkannt an BOM oder
-        /// Nullbyte im ersten Zeichen), ältere die OEM-Codepage. Fortschrittszeilen werden ausgelassen.
+        /// Konsolenausgabe von USMT zeilenweise ins Protokoll. USMT schreibt die meisten Zeilen in UTF-16, einzelne (z. B.
+        /// „ScanState return code“) aber einbytig; ältere Fassungen alles in der OEM-Codepage. Deshalb wird jeder gelesene Block
+        /// für sich erkannt: viele Nullbytes an ungeraden Stellen = UTF-16 (ein übriges Byte wird zum nächsten Block
+        /// mitgenommen), sonst OEM. Fortschrittszeilen werden ausgelassen.
         /// </summary>
         private static System.Threading.Thread PumpOutput(Stream stream, Encoding oem, Job job)
         {
             var t = new System.Threading.Thread(() =>
             {
                 var buffer = new byte[8192];
-                Decoder decoder = null;
+                var pending = new List<byte>();
                 var current = new StringBuilder();
                 Action flush = () =>
                 {
@@ -688,28 +871,34 @@ namespace ProfilPilot
                     catch (RegexMatchTimeoutException) { }
                     job.Log("  " + text);
                 };
+                Action<string> feed = chunk =>
+                {
+                    foreach (char c in chunk)
+                    {
+                        if (c == '\r' || c == '\n') flush();
+                        else if (c != '\0' && c != '\uFEFF') current.Append(c);
+                    }
+                };
                 try
                 {
                     int read;
                     while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
                     {
-                        int offset = 0;
-                        if (decoder == null)
+                        for (int i = 0; i < read; i++) pending.Add(buffer[i]);
+                        byte[] data = pending.ToArray();
+                        pending.Clear();
+                        int odd = 0, pairs = data.Length / 2;
+                        for (int i = 1; i < data.Length; i += 2) if (data[i] == 0) odd++;
+                        bool wide = pairs > 0 && odd * 2 >= pairs; // mindestens die Hälfte der Zeichen mit Nullbyte
+                        if (wide)
                         {
-                            bool bom = read >= 2 && buffer[0] == 0xFF && buffer[1] == 0xFE;
-                            bool wide = bom || read >= 2 && buffer[0] != 0 && buffer[1] == 0;
-                            decoder = (wide ? Encoding.Unicode : oem).GetDecoder();
-                            if (bom) offset = 2;
+                            int even = data.Length - data.Length % 2;
+                            feed(Encoding.Unicode.GetString(data, 0, even));
+                            if (even < data.Length) pending.Add(data[even]); // halbes Zeichen: mit dem nächsten Block
                         }
-                        var chars = new char[read + 2];
-                        int count = decoder.GetChars(buffer, offset, read - offset, chars, 0);
-                        for (int i = 0; i < count; i++)
-                        {
-                            char c = chars[i];
-                            if (c == '\r' || c == '\n') flush();
-                            else if (c != '\0') current.Append(c);
-                        }
+                        else feed(oem.GetString(data));
                     }
+                    if (pending.Count > 0) feed(oem.GetString(pending.ToArray()));
                 }
                 catch { }
                 flush();
@@ -1033,6 +1222,15 @@ namespace ProfilPilot
         /// </summary>
         public static string ChainProblem(string store)
         {
+            bool own;
+            return ChainProblem(store, out own);
+        }
+
+        /// <param name="ownFolder">true, wenn das Problem am Speicherort selbst liegt (Besitzer oder Rechte des Ordners) und
+        /// sich deshalb mit <see cref="Repair"/> beheben lässt; Probleme übergeordneter Ordner nicht.</param>
+        public static string ChainProblem(string store, out bool ownFolder)
+        {
+            ownFolder = false;
             try
             {
                 string full = System.IO.Path.GetFullPath(store).TrimEnd('\\');
@@ -1044,7 +1242,11 @@ namespace ProfilPilot
                         var acl = Directory.GetAccessControl(d);
                         var owner = acl.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
                         if (owner == null || !Trusted.Contains(owner.Value) || ForeignRight(acl, ReplaceSelfMask))
-                            return "„" + d + "“ kann auch ein normaler Benutzer umbenennen oder ersetzen.";
+                        {
+                            ownFolder = string.Equals(d.TrimEnd('\\'), full, StringComparison.OrdinalIgnoreCase);
+                            return "„" + d + "“ kann auch ein normaler Benutzer umbenennen oder ersetzen" +
+                                (owner == null || !Trusted.Contains(owner.Value) ? " (Besitzer ist " + Name(owner) + ")." : ".");
+                        }
                     }
                     string parent = System.IO.Path.GetDirectoryName(d);
                     if (parent != null && ForeignRight(Directory.GetAccessControl(parent), ReplaceChildMask))
@@ -1053,6 +1255,57 @@ namespace ProfilPilot
                 return null;
             }
             catch (Exception ex) { return "Rechte des Speicherorts nicht prüfbar: " + ex.Message; }
+        }
+
+        /// <summary>Kontoname zu einer SID für Meldungen (sonst die SID selbst).</summary>
+        private static string Name(SecurityIdentifier sid)
+        {
+            if (sid == null) return "unbekannt";
+            try { return sid.Translate(typeof(NTAccount)).Value; }
+            catch { return sid.Value; }
+        }
+
+        /// <summary>
+        /// Berechtigungen eines Speicherorts anpassen („Berechtigungen anpassen“): Besitzer Administratoren für den Ordner und
+        /// alles darin, Rechte nur für Administratoren und SYSTEM, Unterobjekte erben nur noch vom Ordner. Erst wird alles auf
+        /// Verknüpfungen geprüft (dann keine Änderung), danach geändert. Nur mit Administratorrechten.
+        /// </summary>
+        public static void Repair(string dir)
+        {
+            if (Paths.IsReparse(dir)) throw new IOException("„" + dir + "“ ist eine Verknüpfung.");
+            var items = new List<FileSystemInfo>();
+            var open = new Stack<string>();
+            open.Push(dir);
+            while (open.Count > 0)
+            {
+                foreach (var e in new DirectoryInfo(open.Pop()).EnumerateFileSystemInfos())
+                {
+                    if ((e.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("„" + e.FullName + "“ ist eine Verknüpfung – nichts geändert.");
+                    items.Add(e);
+                    if ((e.Attributes & FileAttributes.Directory) != 0) open.Push(e.FullName);
+                }
+            }
+            var admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+            // zuerst die Rechte (Administratoren dürfen danach alles), dann die Besitzer
+            Restrict(dir);
+            var top = new DirectorySecurity();
+            top.SetOwner(admins);
+            Directory.SetAccessControl(dir, top);
+            foreach (var e in items)
+            {
+                if ((e.Attributes & FileAttributes.Directory) != 0)
+                {
+                    var ds = new DirectorySecurity();
+                    ds.SetOwner(admins);
+                    Directory.SetAccessControl(e.FullName, ds);
+                }
+                else
+                {
+                    var fs = new FileSecurity();
+                    fs.SetOwner(admins);
+                    File.SetAccessControl(e.FullName, fs);
+                }
+            }
         }
 
         private static bool ForeignRight(FileSystemSecurity acl, int mask)

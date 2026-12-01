@@ -22,7 +22,7 @@ namespace ProfilPilot
         private readonly List<Control> _list;
         private readonly CardPanel _what;
         private readonly WrapLabel _oneDriveInfo, _extraInfo, _excludeInfo, _targetInfo;
-        private readonly ModernButton _oneDriveOff, _addExtra, _removeExtra, _pick;
+        private readonly ModernButton _oneDriveOff, _addExtra, _removeExtra, _pick, _selectNone, _selectDefault;
         private readonly ModernTextBox _target, _exclude, _maxMb;
         private readonly HashSet<string> _deselected;
         private readonly System.Windows.Forms.Timer _infoTimer = new System.Windows.Forms.Timer { Interval = 400 };
@@ -65,10 +65,21 @@ namespace ProfilPilot
                 foreach (var row in Rows.Where(x => x.Item.OneDrive)) row.Checked = false;
                 UpdateOneDrive();
             };
+            // Alle abwählen (z. B. um nur einen Ordner zu sichern) bzw. Standardauswahl (alles) wiederherstellen – wie Deploy Pilot
+            _selectNone = new ModernButton("Alle abwählen", '\0', false, k) { Margin = Padding.Empty, HeightUnits = 30 };
+            _selectNone.UpdateSize();
+            _selectNone.Click += (s, e) => { foreach (var row in Rows) row.Checked = false; UpdateOneDrive(); };
+            _selectDefault = new ModernButton("Standard", '\0', false, k) { Margin = Padding.Empty, HeightUnits = 30 };
+            _selectDefault.UpdateSize();
+            _selectDefault.Click += (s, e) => { foreach (var row in Rows) row.Checked = true; UpdateOneDrive(); };
             _list = BuildRows(_items);
             foreach (var r in Rows) InitRow(r);
             _what = AddCard("Was wird gesichert", (x, y, w) =>
             {
+                // Knöpfe rechts neben der Überschrift, senkrecht mittig zur Titelzeile
+                int by = S(24) - _selectNone.Height / 2;
+                _selectNone.Location = new Point(x + w - _selectNone.Width, by);
+                _selectDefault.Location = new Point(_selectNone.Left - S(8) - _selectDefault.Width, by);
                 if (_oneDriveInfo.Visible)
                 {
                     _oneDriveInfo.Location = new Point(x, y);
@@ -78,6 +89,8 @@ namespace ProfilPilot
                 }
                 return PlaceRows(_list, x, y, w);
             });
+            _what.Controls.Add(_selectNone);
+            _what.Controls.Add(_selectDefault);
             _what.Controls.Add(_oneDriveInfo);
             _what.Controls.Add(_oneDriveOff);
             foreach (var c in _list) _what.Controls.Add(c);
@@ -389,6 +402,12 @@ namespace ProfilPilot
             r.Detail = r.Item.Detail;
             string tip = r.Item.Name + (string.IsNullOrEmpty(r.Item.Source) ? "" : "\r\n" + r.Item.Source) + "\r\n" + r.Item.Detail;
             if (r.Item.Kind == ItemKind.Pst && r.Item.PstFiles.Count > 0) tip += "\r\n\r\n" + string.Join("\r\n", r.Item.PstFiles.Take(20));
+            if (r.Item.Kind == ItemKind.Wallpaper)
+            {
+                // ganzer Pfad des Bilds (in der Zeile steht nur der Dateiname)
+                string file = Wallpaper.Current();
+                if (file != null) tip += "\r\n" + file;
+            }
             Tip.SetToolTip(r, tip);
             UpdateOneDrive();
             _infoTimer.Stop();
@@ -456,7 +475,7 @@ namespace ProfilPilot
         protected override void SetRunning(bool on)
         {
             base.SetRunning(on);
-            foreach (var c in new Control[] { _target, _pick, _exclude, _maxMb, _addExtra, _removeExtra, _oneDriveOff }) c.Enabled = !on;
+            foreach (var c in new Control[] { _target, _pick, _exclude, _maxMb, _addExtra, _removeExtra, _oneDriveOff, _selectNone, _selectDefault }) c.Enabled = !on;
             if (!on) _removeExtra.Enabled = ExtraPaths().Count > 0;
         }
 

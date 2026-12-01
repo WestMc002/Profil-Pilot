@@ -26,7 +26,7 @@ permissions:
   contents: write
 
 env:
-  VORABVERSION: 'true'
+  VORABVERSION: 'false'
 
 jobs:
   release:

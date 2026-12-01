@@ -43,6 +43,42 @@ namespace ProfilPilot
             }
         }
 
+        /// <summary>
+        /// Rückfrage mit eigener Beschriftung des Primärknopfs (z. B. „Berechtigungen anpassen“) und „Abbrechen“.
+        /// Ergebnis: true, wenn der Primärknopf gewählt wurde. Esc und X gelten als „Abbrechen“.
+        /// </summary>
+        public static bool Confirm(IWin32Window owner, string text, MessageBoxIcon icon, string okLabel, bool okIsDefault)
+        {
+            try
+            {
+                using (var d = new MsgDialog(text, MessageBoxButtons.OKCancel, icon,
+                    okIsDefault ? MessageBoxDefaultButton.Button1 : MessageBoxDefaultButton.Button2, null, new[] { okLabel, "Abbrechen" }))
+                    return d.ShowDialog(OwnerFor(owner)) == DialogResult.OK;
+            }
+            catch (Exception)
+            {
+                return System.Windows.Forms.MessageBox.Show(owner, text + "\r\n\r\n" + okLabel + "?", Ui.AppName, MessageBoxButtons.OKCancel, icon,
+                    okIsDefault ? MessageBoxDefaultButton.Button1 : MessageBoxDefaultButton.Button2) == DialogResult.OK;
+            }
+        }
+
+        /// <summary>
+        /// Rückfrage mit drei eigenen Knopfbeschriftungen (Reihenfolge wie Ja | Nein | Abbrechen). Ergebnis: Yes, No oder Cancel;
+        /// Esc und X gelten als Cancel.
+        /// </summary>
+        public static DialogResult Choose(IWin32Window owner, string text, MessageBoxIcon icon, string yes, string no, string cancel, MessageBoxDefaultButton def)
+        {
+            try
+            {
+                using (var d = new MsgDialog(text, MessageBoxButtons.YesNoCancel, icon, def, null, new[] { yes, no, cancel }))
+                    return d.ShowDialog(OwnerFor(owner));
+            }
+            catch (Exception)
+            {
+                return System.Windows.Forms.MessageBox.Show(owner, text, Ui.AppName, MessageBoxButtons.YesNoCancel, icon, def);
+            }
+        }
+
         /// <summary>Ohne Owner das aktive Programmfenster (nur im selben Thread), sonst bildschirmmittig.</summary>
         private static IWin32Window OwnerFor(IWin32Window owner)
         {
@@ -66,6 +102,12 @@ namespace ProfilPilot
         public bool Checked { get { return _check != null && _check.Checked; } }
 
         public MsgDialog(string text, MessageBoxButtons buttons, MessageBoxIcon icon, MessageBoxDefaultButton def, string checkText)
+            : this(text, buttons, icon, def, checkText, null)
+        {
+        }
+
+        /// <param name="labels">eigene Beschriftungen der Knöpfe in der Reihenfolge von <paramref name="buttons"/> (oder null)</param>
+        public MsgDialog(string text, MessageBoxButtons buttons, MessageBoxIcon icon, MessageBoxDefaultButton def, string checkText, string[] labels)
         {
             _icon = icon;
             _buttons = buttons;
@@ -111,6 +153,8 @@ namespace ProfilPilot
 
             // Knöpfe wie bei Windows: Ja | Nein | Abbrechen bzw. OK | Abbrechen, rechtsbündig
             var spec = Spec(buttons);
+            if (labels != null && labels.Length == spec.Count)
+                for (int i = 0; i < spec.Count; i++) spec[i] = new KeyValuePair<string, DialogResult>(labels[i], spec[i].Value);
             int index = def == MessageBoxDefaultButton.Button2 ? 1 : def == MessageBoxDefaultButton.Button3 ? 2 : 0;
             if (index >= spec.Count) index = 0;
             var list = new List<ModernButton>();

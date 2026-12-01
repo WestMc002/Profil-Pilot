@@ -187,17 +187,36 @@ Ordner, z. B. das ADK unter „Programme“.
 
 Ablauf beim Domänenwechsel auf demselben PC:
   1. In der alten Domäne: Profil wählen, Speicherort (Vorschlag C:\USMT-Speicher),
-     „Profil sichern“. Mit Hardlinks bleiben die Dateien, wo sie sind; das dauert
-     nur Minuten und braucht kaum Platz.
+     „Profil sichern“. „Hardlinks verwenden“ ist standardmäßig aus; eingeschaltet
+     bleiben die Dateien, wo sie sind, das dauert nur Minuten und braucht kaum
+     Platz.
   2. PC in die neue Domäne aufnehmen. Mit einem Administratorkonto anmelden
      (nicht mit dem neuen Konto des Benutzers!), Profil Pilot als Administrator
      starten, neues Konto eintragen (NEUEDOMAENE\benutzer), „Konto prüfen“,
      „Profil wiederherstellen“.
   3. Benutzer meldet sich mit dem neuen Konto an. Ist alles da: „Speicher löschen“.
 
-Für einen anderen PC: Hardlinks ausschalten und eine externe Festplatte als
+Vor dem Sichern prüft Profil Pilot, ob Programme des Kontos noch laufen
+(Edge – oft unsichtbar im Hintergrund –, Chrome, Firefox, Outlook, Word, Excel,
+PowerPoint, OneNote, Access, Teams). Ihre Dateien wären gesperrt und fehlten in
+der Sicherung. Zur Wahl stehen „Programme beenden“ (genau diese Prozesse; erst
+normal schließen, nach 5 Sekunden hart beenden, nicht gespeicherte Änderungen
+gehen verloren), „Ohne Beenden weiter“ und „Abbrechen“.
+
+„Andere Laufwerke einbeziehen“ ist standardmäßig aus. Die Regeln von Microsoft
+(MigDocs.xml) suchen sonst auf allen lokalen Laufwerken nach Benutzerdaten und
+nehmen z. B. ganze Spielebibliotheken oder Datenlaufwerke mit; die Sicherung wird
+dann viel größer als das Profil. Ausgeschaltet schließt Profil Pilot alle
+anderen lokalen Laufwerke aus (gesichert werden das Profil und Daten auf dem
+Systemlaufwerk). Beim Domänenwechsel auf demselben PC bleiben die anderen
+Laufwerke ohnehin, wie sie sind.
+
+Für einen anderen PC: Hardlinks ausgeschaltet lassen und eine externe Festplatte als
 Speicherort wählen. Dann:
-  - prüft Profil Pilot vorher, ob genug Platz frei ist,
+  - prüft Profil Pilot vorher, ob genug Platz frei ist; auf dem Systemlaufwerk
+    sichert es nur, wenn danach noch mindestens 10 GB frei bleiben,
+  - löscht Profil Pilot eine halbfertige Sicherung wieder, wenn USMT scheitert
+    oder abgebrochen wird (nur in einem Ordner, den es selbst angelegt hat),
   - lässt sich die Sicherung mit einem Kennwort verschlüsseln (AES-256); beim
     Wiederherstellen wird das Kennwort abgefragt. Ohne Kennwort keine
     Wiederherstellung – gut aufbewahren,
@@ -228,7 +247,12 @@ Sicherheit:
     vollständig geprüft (jeder Ordner und jede Datei, keine Verknüpfungen); bei
     Hardlinks gelten nur die Dateien im Datenbereich (USMT\File) als Daten des
     alten Profils. Ordner, die normale Benutzer ändern können, verwendet Profil
-    Pilot nicht.
+    Pilot nicht. Liegt es nur am Speicherort selbst (z. B. gehört er nicht den
+    Administratoren), bietet Profil Pilot „Berechtigungen anpassen“ an: Besitzer
+    und Zugriff dann nur noch Administratoren und SYSTEM, auch für alles darin.
+    Liegt schon etwas im Ordner, warnt es vorher, denn das hätte bis dahin auch
+    ein normaler Benutzer verändern können. Übergeordnete Ordner ändert Profil
+    Pilot nie.
   - Auch die übergeordneten Ordner dürfen normale Benutzer nicht umbenennen oder
     ersetzen (Besitzer und Rechte bis zum Laufwerk). Ein Speicherort direkt auf
     einem Laufwerk (z. B. C:\USMT-Speicher) passt immer. Während des Laufs bleibt
@@ -243,13 +267,17 @@ Sicherheit:
     Schlüsseldatei und Config.xml bereitstehen.
   - Profil Pilot sichert nur in einen leeren Ordner und überschreibt keine
     vorhandene Sicherung – scheitert die neue, bliebe sonst auch die alte nicht
-    erhalten. Eine alte Sicherung erst mit „Speicher löschen“ entfernen oder
-    einen neuen Ordner angeben. Unmittelbar vor dem Start wird noch einmal
+    erhalten. Liegt dort schon eine Sicherung von Profil Pilot, bietet es
+    „Sicherung löschen“ an (mit denselben Prüfungen wie „Speicher löschen“) und
+    sichert danach gleich weiter; sonst einen neuen Ordner angeben. Unmittelbar vor dem Start wird noch einmal
     geprüft, und ScanState läuft ohne die Option zum Überschreiben (/o).
   - USMT-Protokolle schreibt Profil Pilot nicht in den Speicherort, sondern nach
     %ProgramData%\Profil Pilot Protokolle (USMT). Lesen und schreiben dürfen dort
     nur Administratoren und SYSTEM, denn die Protokolle nennen Konten und Pfade.
-    „USMT-Protokolle“ öffnet sie im Editor.
+    „USMT-Protokolle“ öffnet sie im Editor. Zuerst steht dort der Fehlerbericht
+    (Fehlerbericht.txt): Fehler aus ScanState bzw. LoadState nach Art
+    zusammengefasst, mit Anzahl und bis zu fünf Beispielen je Art. Ins normale
+    Protokoll kommen nur die Anzahlen je Fehlercode, ohne Pfade.
   - „Speicher löschen“ nur, wenn Angaben von Profil Pilot und Aufbau der
     Sicherung zusammenpassen und der ganze Speicher die Prüfung besteht (Rechte,
     keine Verknüpfungen). Bei einer komprimierten Sicherung werden nur die
