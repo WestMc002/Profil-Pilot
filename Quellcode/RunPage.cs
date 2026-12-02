@@ -27,7 +27,7 @@ namespace ProfilPilot
         public RunView(float scale)
         {
             k = scale;
-            Status = new Label { AutoSize = false, AutoEllipsis = true, UseMnemonic = false, ForeColor = Ui.Muted, BackColor = Ui.Card, TextAlign = ContentAlignment.MiddleLeft, Text = "Noch nicht gestartet." };
+            Status = new Label { AutoSize = false, AutoEllipsis = true, UseMnemonic = false, ForeColor = Ui.Muted, BackColor = Ui.Card, TextAlign = ContentAlignment.MiddleLeft, Text = Texte.Get(TextId.NotStarted) };
             Bar = new ProgressLine(k) { BackColor = Ui.Card };
             Current = new Label { AutoSize = false, AutoEllipsis = true, UseMnemonic = false, ForeColor = Ui.Muted, BackColor = Ui.Card, TextAlign = ContentAlignment.MiddleLeft, Font = new Font("Segoe UI", 8.75f) };
             Log = new ModernTextBox(k, true, 9);
@@ -66,7 +66,7 @@ namespace ProfilPilot
             Log.Text = "";
             Bar.Value = 0;
             Current.Text = "";
-            SetStatus("Wird vorbereitet …", Ui.Text);
+            SetStatus(Texte.Get(TextId.Preparing), Ui.Text);
             _timer.Start();
         }
 
@@ -102,13 +102,13 @@ namespace ProfilPilot
             int ft = job.FilesTotal, fd = job.FilesDone;
             if (ft == 0 && total == 0)
             {
-                SetStatus(job.Phase == "Vorbereiten" ? "Wird vorbereitet …" : job.Phase, Ui.Text);
+                SetStatus(job.Phase == "Vorbereiten" ? Texte.Get(TextId.Preparing) : job.Phase, Ui.Text);
                 Current.Text = job.Current;
                 return;
             }
             Bar.Value = total > 0 ? (double)done / total : ft > 0 ? (double)fd / ft : 0;
-            SetStatus(job.Phase + " – " + Paths.Size(Math.Min(done, total)) + " von " + Paths.Size(total)
-                + " · " + Math.Min(fd, ft).ToString("N0") + " von " + Paths.Count(ft, "Datei", "Dateien"), Ui.Text);
+            SetStatus(Texte.Get(TextId.ProgressStatus, job.Phase, Paths.Size(Math.Min(done, total)), Paths.Size(total),
+                Math.Min(fd, ft).ToString("N0"), Paths.Count(ft, TextId.File, TextId.Files)), Ui.Text);
             Current.Text = job.Current;
         }
 
@@ -222,16 +222,16 @@ namespace ProfilPilot
         protected void BuildBar(string startText, char startGlyph, string openText, char openGlyph)
         {
             OpenButton = new ModernButton(openText, openGlyph, false, k) { Visible = false, Margin = Padding.Empty };
-            CancelButton2 = new ModernButton("Abbrechen", '\0', false, k) { Enabled = false, Margin = Padding.Empty };
+            CancelButton2 = new ModernButton(Texte.Get(TextId.Cancel), '\0', false, k) { Enabled = false, Margin = Padding.Empty };
             StartButton = new ModernButton(startText, startGlyph, true, k) { Margin = Padding.Empty };
-            ReportButton = new ModernButton("Bericht öffnen", MenuHelper.Document, false, k) { Visible = false, Margin = Padding.Empty };
+            ReportButton = new ModernButton(Texte.Get(TextId.OpenReport), MenuHelper.Document, false, k) { Visible = false, Margin = Padding.Empty };
             ReportButton.Click += (s, e) => { if (!string.IsNullOrEmpty(LastReport) && File.Exists(LastReport)) Ui.Open(LastReport); };
             CancelButton2.Click += (s, e) =>
             {
                 if (CurrentJob == null) return;
                 CurrentJob.Cts.Cancel();
                 CancelButton2.Enabled = false;
-                Run.SetStatus("Wird abgebrochen …", Ui.Muted);
+                Run.SetStatus(Texte.Get(TextId.Cancelling), Ui.Muted);
             };
             var bar = AddBar((x, y, w) =>
             {
@@ -265,7 +265,7 @@ namespace ProfilPilot
         {
             while (Browsers.Running(process))
             {
-                var r = MessageBox.Show(FindForm(), name + " ist geöffnet. " + why + "\r\n\r\nBitte " + name + " beenden und „Wiederholen“ wählen. „Ignorieren“ macht trotzdem weiter.",
+                var r = MessageBox.Show(FindForm(), Texte.Get(TextId.AppIsOpen, name, why),
                     Ui.AppName, MessageBoxButtons.AbortRetryIgnore, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
                 if (r == DialogResult.Ignore) return true;
                 if (r != DialogResult.Retry) return false;
@@ -274,18 +274,19 @@ namespace ProfilPilot
         }
 
         /// <summary>Ergebnistext und Farbe nach dem Lauf.</summary>
-        protected static string Result(Job job, string verb, out Color color)
+        /// <param name="doneText">Text für „fertig“ mit {0} = Anzahl Dateien und {1} = Größe.</param>
+        protected static string Result(Job job, TextId doneText, out Color color)
         {
             if (job.Errors > 0)
             {
                 color = Ui.Red;
-                return "Fertig mit " + Paths.Count(job.Errors, "Fehler", "Fehlern") + " – Einzelheiten im Protokoll.";
+                return Texte.Get(TextId.DoneWithErrors, Paths.Count(job.Errors, TextId.Error, TextId.Errors));
             }
-            string done = "Fertig: " + Paths.Count(job.FilesDone, "Datei", "Dateien") + " (" + Paths.Size(job.BytesDone) + ") " + verb + ".";
+            string done = Texte.Get(doneText, Paths.Count(job.FilesDone, TextId.File, TextId.Files), Paths.Size(job.BytesDone));
             if (job.Warnings > 0)
             {
                 color = Ui.Yellow;
-                return done + " " + Paths.Count(job.Warnings, "Hinweis", "Hinweise") + " im Protokoll.";
+                return Texte.Get(TextId.NotesInLog, done, Paths.Count(job.Warnings, TextId.NoteOne, TextId.NoteMany));
             }
             color = Ui.Green;
             return done;

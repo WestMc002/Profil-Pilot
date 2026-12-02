@@ -34,21 +34,21 @@ namespace ProfilPilot
         private readonly Dictionary<ItemRow, string> _baseDetail = new Dictionary<ItemRow, string>();
         private CancellationTokenSource _previewCts;
 
-        public RestorePage(MainForm main, float scale) : base(main, scale, "Wiederherstellen")
+        public RestorePage(MainForm main, float scale) : base(main, scale, Texte.Get(TextId.NavRestore))
         {
             // ---------- Sicherung ----------
             _source = new ModernTextBox(k);
             _source.Box.TextChanged += (s, e) => { _loadTimer.Stop(); _loadTimer.Start(); };
             _loadTimer.Tick += (s, e) => { _loadTimer.Stop(); LoadSource(_source.Text.Trim(), false); };
-            _pick = new ModernButton("Auswählen …", MenuHelper.Folder, false, k) { Margin = Padding.Empty, HeightUnits = 32 };
+            _pick = new ModernButton(Texte.Get(TextId.Choose), MenuHelper.Folder, false, k) { Margin = Padding.Empty, HeightUnits = 32 };
             _pick.UpdateSize();
             _pick.Click += (s, e) =>
             {
-                string p = FolderPicker.Pick(FindForm(), "Sicherung von Profil Pilot wählen (Ordner mit „Profil Pilot.ini“)", _source.Text.Trim());
+                string p = FolderPicker.Pick(FindForm(), Texte.Get(TextId.PickBackupToRestore), _source.Text.Trim());
                 if (!string.IsNullOrEmpty(p)) { _source.Text = p; _loadTimer.Stop(); LoadSource(p, true); }
             };
-            _sourceInfo = new WrapLabel { ForeColor = Ui.Muted, Text = "Bitte den Ordner der Sicherung wählen, z. B. „" + Paths.SafeName(CurrentUser.Login) + " 2026-11-26 1403“." };
-            var src = AddCard("Sicherung", (x, y, w) =>
+            _sourceInfo = new WrapLabel { ForeColor = Ui.Muted, Text = Texte.Get(TextId.ChooseBackupExample, Paths.SafeName(CurrentUser.Login) + " 2026-11-26 1403") };
+            var src = AddCard(Texte.Get(TextId.LabelBackup), (x, y, w) =>
             {
                 _source.SetBounds(x, y, Math.Max(S(80), w - _pick.Width - S(8)), S(32));
                 _pick.Location = new Point(x + w - _pick.Width, y);
@@ -59,12 +59,12 @@ namespace ProfilPilot
             src.Controls.AddRange(new Control[] { _source, _pick, _sourceInfo });
 
             // ---------- Ziel ----------
-            var lUser = MakeLabel("Benutzer", true);
+            var lUser = MakeLabel(Texte.Get(TextId.LabelUser), true);
             var vUser = MakeLabel(CurrentUser.Name, false);
-            var lProfile = MakeLabel("Profilordner", true);
+            var lProfile = MakeLabel(Texte.Get(TextId.LabelProfileFolder), true);
             var vProfile = MakeLabel(CurrentUser.Profile, false);
             _targetWarn = new WrapLabel { ForeColor = Ui.Yellow, Visible = false };
-            var dst = AddCard("Ziel: angemeldeter Benutzer", (x, y, w) =>
+            var dst = AddCard(Texte.Get(TextId.CardTargetUser), (x, y, w) =>
             {
                 y = PlaceRow(lUser, vUser, x, y, w, S(130));
                 y = PlaceRow(lProfile, vProfile, x, y, w, S(130)) - 4;
@@ -80,8 +80,8 @@ namespace ProfilPilot
             // ---------- Was wird wiederhergestellt ----------
             _list = BuildRows(_items);
             foreach (var r in Rows) r.Visible = false;
-            _empty = new WrapLabel { ForeColor = Ui.Muted, Text = "Noch keine Sicherung gewählt." };
-            _what = AddCard("Was wird wiederhergestellt", (x, y, w) =>
+            _empty = new WrapLabel { ForeColor = Ui.Muted, Text = Texte.Get(TextId.NoBackupChosen) };
+            _what = AddCard(Texte.Get(TextId.CardWhatRestore), (x, y, w) =>
             {
                 if (_manifest == null || _present.Count == 0)
                 {
@@ -97,15 +97,14 @@ namespace ProfilPilot
             foreach (var c in _list) _what.Controls.Add(c);
 
             // ---------- Optionen ----------
-            _onlyNewer = new ModernCheck("Vorhandene Dateien nur ersetzen, wenn die Sicherung neuer ist", k) { BackColor = Ui.Card, Checked = main.Prefs.OnlyNewer };
+            _onlyNewer = new ModernCheck(Texte.Get(TextId.OnlyNewer), k) { BackColor = Ui.Card, Checked = main.Prefs.OnlyNewer };
             _onlyNewer.CheckedChanged += (s, e) => StartPreview();
             _optionInfo = new WrapLabel
             {
                 ForeColor = Ui.Muted,
-                Text = "Empfohlen. So bleibt nichts verloren, was im neuen Profil schon geändert wurde. Lesezeichen, Kurznotizen, Schnellzugriff und " +
-                       "Autovervollständigung werden immer übernommen; die bisherige Datei bleibt als „… .vor-Profil-Pilot“ erhalten."
+                Text = Texte.Get(TextId.OnlyNewerInfo)
             };
-            var opt = AddCard("Optionen", (x, y, w) =>
+            var opt = AddCard(Texte.Get(TextId.CardOptions), (x, y, w) =>
             {
                 _onlyNewer.SetBounds(x - S(2), y, w + S(2), S(32));
                 y += S(36);
@@ -116,9 +115,9 @@ namespace ProfilPilot
             opt.Controls.Add(_optionInfo);
 
             // ---------- Ablauf und Knöpfe ----------
-            var run = AddCard("Ablauf", Run.Place);
+            var run = AddCard(Texte.Get(TextId.CardRun), Run.Place);
             Run.AddTo(run);
-            BuildBar("Wiederherstellen", MenuHelper.Download, "Protokoll öffnen", MenuHelper.Document);
+            BuildBar(Texte.Get(TextId.NavRestore), MenuHelper.Download, Texte.Get(TextId.OpenLog), MenuHelper.Document);
             StartButton.Enabled = false;
             StartButton.Click += async (s, e) => await StartAsync();
             OpenButton.Click += (s, e) => { if (!string.IsNullOrEmpty(_lastLog) && File.Exists(_lastLog)) Ui.Open(_lastLog); };
@@ -141,12 +140,12 @@ namespace ProfilPilot
             {
                 try
                 {
-                    if (!Path.IsPathRooted(folder)) error = "Bitte einen vollständigen Pfad angeben.";
+                    if (!Path.IsPathRooted(folder)) error = Texte.Get(TextId.EnterFullPath);
                     else
                     {
                         folder = Path.GetFullPath(folder);
-                        if (!Directory.Exists(folder)) error = "Den Ordner gibt es nicht.";
-                        else if (Paths.IsReparse(folder)) error = "Der Ordner ist eine Verknüpfung. Bitte den eigentlichen Ordner angeben.";
+                        if (!Directory.Exists(folder)) error = Texte.Get(TextId.FolderNotExists);
+                        else if (Paths.IsReparse(folder)) error = Texte.Get(TextId.FolderIsLink);
                         else _manifest = Manifest.Load(folder, out error);
                     }
                 }
@@ -158,7 +157,7 @@ namespace ProfilPilot
             _baseDetail.Clear();
             if (_manifest == null)
             {
-                _sourceInfo.Text = string.IsNullOrEmpty(error) ? "Bitte den Ordner der Sicherung wählen." : error;
+                _sourceInfo.Text = string.IsNullOrEmpty(error) ? Texte.Get(TextId.ChooseBackupFolder) : error;
                 _sourceInfo.ForeColor = string.IsNullOrEmpty(error) ? Ui.Muted : Ui.Red;
                 if (loud && !string.IsNullOrEmpty(error)) MessageBox.Show(FindForm(), error, Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 foreach (var r in Rows) r.Visible = false;
@@ -169,12 +168,12 @@ namespace ProfilPilot
             }
             _folder = folder;
             var m = _manifest;
-            _sourceInfo.Text = "Gesichert von " + m.User + " auf " + m.Computer + " am " + m.Date.ToString("dd.MM.yyyy") + " um " + m.Date.ToString("HH:mm") + " Uhr" +
-                (m.Complete ? "" : "\r\nDie Sicherung wurde abgebrochen und ist unvollständig.");
+            _sourceInfo.Text = Texte.Get(TextId.BackedUpByAt, m.User, m.Computer, Texte.Date(m.Date), m.Date.ToString("HH:mm")) +
+                (m.Complete ? "" : Texte.Get(TextId.BackupWasCancelled));
             _sourceInfo.ForeColor = m.Complete ? Ui.Muted : Ui.Red;
 
             bool same = m.Sid.Length > 0 && string.Equals(m.Sid, CurrentUser.Sid, StringComparison.OrdinalIgnoreCase);
-            _targetWarn.Text = "Die Sicherung stammt von diesem Benutzerkonto. Wiederherstellen ist hier nur sinnvoll, wenn Dateien verloren gegangen sind.";
+            _targetWarn.Text = Texte.Get(TextId.SameAccountWarn);
             _targetWarn.Visible = same;
 
             // weitere Ordner aus der Sicherung
@@ -184,6 +183,7 @@ namespace ProfilPilot
                 var it = Catalog.Extra(Manifest.ExtraNumber(x.Key), x.Value.Path);
                 it.Store = @"Weitere\" + x.Value.Folder;
                 it.Name = Path.GetFileName(x.Value.Path.TrimEnd('\\'));
+                it.NameDe = null;
                 it.ProfileRelative = x.Value.Relative;
                 // Ziel einmal vollständig auflösen: genau dieser Pfad wird geprüft (BlockedTarget) und später beschrieben
                 string target = x.Value.Relative.Length > 0 ? Path.Combine(CurrentUser.Profile, x.Value.Relative) : x.Value.Path;
@@ -207,16 +207,16 @@ namespace ProfilPilot
                 // weitere Ordner nur auf ausdrücklichen Wunsch (das Ziel steht dabei und wird beim Start noch einmal bestätigt)
                 // ebenso Netzlaufwerke und Drucker: sie verbinden sich mit Servern aus der Sicherung
                 r.Checked = r.Available && !r.Item.Extra && r.Item.Kind != ItemKind.NetDrives && r.Item.Kind != ItemKind.Printers;
-                string d = blocked ?? (!r.Available ? "Zielordner fehlt" : Detail(r.Item, v.Key, v.Value));
-                if (r.Item.Extra && blocked == null) d += " · nach " + r.Item.Source;
+                string d = blocked ?? (!r.Available ? Texte.Get(TextId.TargetFolderMissing) : Detail(r.Item, v.Key, v.Value));
+                if (r.Item.Extra && blocked == null) d += Texte.Get(TextId.DetailTo, r.Item.Source);
                 if (r.Item.Kind == ItemKind.NetDrives || r.Item.Kind == ItemKind.Printers)
                 {
                     var servers = Engine.Servers(_folder, r.Item);
-                    if (servers.Count > 0) d += " · Server: " + string.Join(", ", servers.Take(4)) + (servers.Count > 4 ? " …" : "");
+                    if (servers.Count > 0) d += Texte.Get(TextId.DetailServers, string.Join(", ", servers.Take(4)) + (servers.Count > 4 ? " …" : ""));
                 }
                 r.Detail = d;
                 _baseDetail[r] = d;
-                Tip.SetToolTip(r, r.Item.Name + (string.IsNullOrEmpty(r.Item.Source) ? "" : "\r\nNach " + r.Item.Source));
+                Tip.SetToolTip(r, r.Item.Name + (string.IsNullOrEmpty(r.Item.Source) ? "" : Texte.Get(TextId.TipTo, r.Item.Source)));
             }
             StartButton.Enabled = _present.Any(r => r.Available);
             Arrange();
@@ -227,13 +227,13 @@ namespace ProfilPilot
         {
             switch (it.Kind)
             {
-                case ItemKind.Folder: return files == 0 ? "leer" : Paths.Size(bytes) + " · " + Paths.Count(files, "Datei", "Dateien");
-                case ItemKind.Pst: return Paths.Count(files, "Datei", "Dateien") + " · " + Paths.Size(bytes);
-                case ItemKind.Chromium: return Paths.Count(files, "Lesezeichen", "Lesezeichen");
+                case ItemKind.Folder: return files == 0 ? Texte.Get(TextId.Empty) : Paths.Size(bytes) + " · " + Paths.Count(files, TextId.File, TextId.Files);
+                case ItemKind.Pst: return Paths.Count(files, TextId.File, TextId.Files) + " · " + Paths.Size(bytes);
+                case ItemKind.Chromium: return Paths.Count(files, TextId.Bookmark, TextId.Bookmarks);
                 case ItemKind.Firefox: return Paths.Size(bytes);
-                case ItemKind.NetDrives: return Paths.Count(files, "Laufwerk", "Laufwerke");
-                case ItemKind.Printers: return Paths.Count(files, "Drucker", "Drucker");
-                case ItemKind.Wallpaper: return "Bild";
+                case ItemKind.NetDrives: return Paths.Count(files, TextId.DriveOne, TextId.DriveMany);
+                case ItemKind.Printers: return Paths.Count(files, TextId.PrinterOne, TextId.PrinterMany);
+                case ItemKind.Wallpaper: return Texte.Get(TextId.Image);
                 case ItemKind.Autocomplete:
                 case ItemKind.Files: return Paths.Size(bytes);
             }
@@ -281,7 +281,7 @@ namespace ProfilPilot
                     }
                     catch { continue; }
                     if (existing == 0) continue;
-                    string note = existing + " davon gibt es schon" + (newer > 0 ? (onlyNewer ? ", " + newer + " dort neuer (bleiben)" : ", " + newer + " dort neuer (werden ersetzt)") : "");
+                    string note = Texte.Get(TextId.PreviewExisting, existing) + (newer > 0 ? (onlyNewer ? Texte.Get(TextId.PreviewNewerKept, newer) : Texte.Get(TextId.PreviewNewerReplaced, newer)) : "");
                     var row = j.Row;
                     try
                     {
@@ -351,7 +351,7 @@ namespace ProfilPilot
             var selected = Rows.Where(r => _present.Contains(r) && r.Checked).Select(r => r.Item).ToList();
             if (selected.Count == 0)
             {
-                MessageBox.Show(form, "Bitte mindestens einen Eintrag wählen.", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(form, Texte.Get(TextId.SelectAtLeastOneItem), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             // Sicherung noch einmal lesen (könnte sich seit der Auswahl geändert haben)
@@ -363,28 +363,24 @@ namespace ProfilPilot
                 return;
             }
             bool same = m.Sid.Length > 0 && string.Equals(m.Sid, CurrentUser.Sid, StringComparison.OrdinalIgnoreCase);
-            if (same && MessageBox.Show(form, "Die Sicherung stammt von diesem Benutzerkonto (" + m.User + ").\r\n\r\nTrotzdem in dieses Profil wiederherstellen?",
+            if (same && MessageBox.Show(form, Texte.Get(TextId.SameAccountQuestion, m.User),
                 Ui.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-            if (!_onlyNewer.Checked && MessageBox.Show(form, "Vorhandene Dateien im Profil werden durch die Sicherung ersetzt – auch wenn sie neuer sind.\r\n\r\nFortfahren?",
+            if (!_onlyNewer.Checked && MessageBox.Show(form, Texte.Get(TextId.ReplaceNewerQuestion),
                 Ui.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             var extras = selected.Where(i => i.Extra).ToList();
-            if (extras.Count > 0 && MessageBox.Show(form, "Weitere Ordner aus der Sicherung werden hierhin geschrieben:\r\n\r\n" +
-                string.Join("\r\n", extras.Select(i => "•  " + i.Source + (i.ProfileRelative.Length == 0 ? "   (außerhalb des Profils)" : ""))) +
-                "\r\n\r\nNur bestätigen, wenn die Sicherung von Ihnen stammt und die Ziele stimmen. Fortfahren?",
+            if (extras.Count > 0 && MessageBox.Show(form, Texte.Get(TextId.ExtrasQuestion, string.Join("\r\n", extras.Select(i => "•  " + i.Source + (i.ProfileRelative.Length == 0 ? Texte.Get(TextId.OutsideProfile) : "")))),
                 Ui.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             var servers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var it in selected.Where(i => i.Kind == ItemKind.NetDrives || i.Kind == ItemKind.Printers))
                 foreach (string sv in Engine.Servers(_folder, it)) servers.Add(sv);
-            if (servers.Count > 0 && MessageBox.Show(form, "Für Netzlaufwerke und Drucker verbindet sich Windows mit diesen Servern und meldet sich dort mit Ihrem Konto an:\r\n\r\n" +
-                string.Join("\r\n", servers.OrderBy(x => x).Select(x => "•  \\\\" + x)) +
-                "\r\n\r\nNur bestätigen, wenn Sie die Server kennen. Verbinden?", Ui.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+            if (servers.Count > 0 && MessageBox.Show(form, Texte.Get(TextId.ServersQuestion, string.Join("\r\n", servers.OrderBy(x => x).Select(x => "•  \\\\" + x))), Ui.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question,
                 MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             foreach (var b in selected.Where(i => i.Kind == ItemKind.Chromium || i.Kind == ItemKind.Firefox))
-                if (!AskClose(b.Process, b.Name, "Der Browser würde die übernommenen Lesezeichen beim Beenden wieder überschreiben.")) return;
+                if (!AskClose(b.Process, b.Name, Texte.Get(TextId.BrowserCloseRestore))) return;
             if (selected.Any(i => i.Kind == ItemKind.Pst || i.Kind == ItemKind.Autocomplete) &&
-                !AskClose("outlook", "Outlook", "Outlook hält seine Dateien offen; Datendateien und Autovervollständigung lassen sich sonst nicht übernehmen.")) return;
+                !AskClose("outlook", "Outlook", Texte.Get(TextId.OutlookCloseRestore))) return;
             foreach (var f in selected.Where(i => i.Kind == ItemKind.Files && !string.IsNullOrEmpty(i.Process)))
-                if (!AskClose(f.Process, f.Name, "Die Daten lassen sich sonst nicht übernehmen.")) return;
+                if (!AskClose(f.Process, f.Name, Texte.Get(TextId.AppCloseRestore))) return;
 
             Main.Prefs.LastSource = _folder;
             Main.Prefs.OnlyNewer = _onlyNewer.Checked;
@@ -405,26 +401,26 @@ namespace ProfilPilot
             try
             {
                 await Task.Run(() => Engine.Restore(m, folder, selected, onlyNewer, job));
-                result = Result(job, "verarbeitet", out color);
+                result = Result(job, TextId.DoneProcessed, out color);
                 full = true;
             }
             catch (OperationCanceledException)
             {
-                job.Log("Abgebrochen.");
-                result = "Abgebrochen – es wurde nur ein Teil übernommen.";
+                job.Log(Texte.Both(TextId.LogCancelled));
+                result = Texte.Get(TextId.RestoreCancelled);
                 color = Ui.Red;
             }
             catch (Exception ex)
             {
-                job.Error(ex.Message);
-                result = "Wiederherstellen fehlgeschlagen: " + ex.Message;
+                job.Error(Texte.Of(ex));
+                result = Texte.Get(TextId.RestoreFailed, ex.Message);
                 color = Ui.Red;
             }
             watch.Stop();
             _lastLog = Engine.SaveLog(job, Engine.RestoreLog);
             LastReport = Report.Save(job, BuildReport(job, m, selected, onlyNewer, result, full && job.Errors == 0, watch.Elapsed), "Umzugsbericht Wiederherstellen.html");
             if (full && selected.Any(i => i.Kind == ItemKind.NetDrives || i.Kind == ItemKind.Printers || i.Kind == ItemKind.Wallpaper || i.Id == "Schnellzugriff"))
-                result += " Tipp: einmal ab- und wieder anmelden.";
+                result += Texte.Get(TextId.TipSignOut);
             Run.Stop(result, color, full);
             CurrentJob = null;
             SetRunning(false);
@@ -437,25 +433,25 @@ namespace ProfilPilot
 
         private ReportHead BuildReport(Job job, Manifest m, List<Item> selected, bool onlyNewer, string result, bool ok, TimeSpan time)
         {
-            var h = new ReportHead { Title = "Umzugsbericht – Wiederherstellen", Result = result, Ok = ok };
-            h.Add("Neuer Benutzer", CurrentUser.Name);
-            h.Add("Rechner", Environment.MachineName);
-            h.Add("Profilordner", CurrentUser.Profile);
-            h.Add("Gesichert von", m.User + " auf " + m.Computer + " am " + m.Date.ToString("dd.MM.yyyy HH:mm") + " Uhr");
-            h.Add("Sicherung", job.Folder);
-            h.Add("Vorhandene Dateien", onlyNewer ? "nur ersetzt, wenn die Sicherung neuer war" : "durch die Sicherung ersetzt");
-            h.Add("Dauer", BackupPage.Duration(time));
-            h.Todo.Add("Passwörter in den Browsern importieren und die Exportdatei danach löschen (Seite „Vor dem Umzug“).");
+            var h = new ReportHead { Title = Texte.Get(TextId.ReportTitleRestore), Result = result, Ok = ok };
+            h.Add(Texte.Get(TextId.LabelNewUser), CurrentUser.Name);
+            h.Add(Texte.Get(TextId.LabelComputer), Environment.MachineName);
+            h.Add(Texte.Get(TextId.LabelProfileFolder), CurrentUser.Profile);
+            h.Add(Texte.Get(TextId.LabelBackedUpBy), Texte.Get(TextId.BackedUpByValue, m.User, m.Computer, Texte.DateTimeText(m.Date)));
+            h.Add(Texte.Get(TextId.LabelBackup), job.Folder);
+            h.Add(Texte.Get(TextId.LabelExistingFiles), onlyNewer ? Texte.Get(TextId.ReplacedIfNewer) : Texte.Get(TextId.ReplacedByBackup));
+            h.Add(Texte.Get(TextId.LabelDuration), BackupPage.Duration(time));
+            h.Todo.Add(Texte.Get(TextId.TodoImportPasswords));
             if (selected.Any(i => i.Kind == ItemKind.Pst))
-                h.Todo.Add("Outlook-Datendateien einbinden, falls sie nicht von selbst erscheinen: Outlook › Datei › Öffnen und exportieren › Outlook-Datendatei öffnen.");
+                h.Todo.Add(Texte.Get(TextId.TodoPst));
             if (selected.Any(i => i.Kind == ItemKind.Autocomplete))
-                h.Todo.Add("Outlook starten und prüfen, ob die Autovervollständigung der E-Mail-Adressen da ist.");
+                h.Todo.Add(Texte.Get(TextId.TodoAutocomplete));
             if (selected.Any(i => i.Kind == ItemKind.Chromium || i.Kind == ItemKind.Firefox))
-                h.Todo.Add("Browser starten und die Lesezeichen prüfen. Fehlt etwas: HTML-Datei aus dem Ordner „Browser“ der Sicherung importieren.");
+                h.Todo.Add(Texte.Get(TextId.TodoBookmarks));
             if (selected.Any(i => i.Kind == ItemKind.NetDrives || i.Kind == ItemKind.Printers || i.Kind == ItemKind.Wallpaper || i.Id == "Schnellzugriff"))
-                h.Todo.Add("Einmal ab- und wieder anmelden, dann Netzlaufwerke, Drucker und Hintergrund prüfen.");
-            h.Todo.Add("Programme, Lizenzen, Anmeldungen und Zertifikate im neuen Profil prüfen.");
-            h.Todo.Add("Ist alles da: die Sicherung löschen (sie enthält persönliche Daten).");
+                h.Todo.Add(Texte.Get(TextId.TodoSignOut));
+            h.Todo.Add(Texte.Get(TextId.TodoCheckPrograms));
+            h.Todo.Add(Texte.Get(TextId.TodoDeleteBackup));
             return h;
         }
     }

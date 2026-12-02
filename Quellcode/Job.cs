@@ -68,25 +68,44 @@ namespace ProfilPilot
         public void AddBytes(long n) { if (n != 0) Interlocked.Add(ref _bytesDone, n); }
         public void AddFiles(int n) { if (n != 0) Interlocked.Add(ref _filesDone, n); }
 
+        /// <summary>
+        /// Protokollzeile: in die Protokolldatei auf Deutsch (m.De), im Fenster in der eingestellten Sprache (m.Ui).
+        /// Freie Texte (Pfade, Meldungen von Windows und USMT) über Log(string) – in beiden gleich.
+        /// </summary>
+        public void Log(Msg m)
+        {
+            string time = DateTime.Now.ToString("HH:mm:ss") + "  ";
+            lock (_lock) _all.Append(time).Append(Clean(m.De)).Append("\r\n");
+            Lines.Enqueue(time + Clean(m.Ui));
+        }
+
         public void Log(string line)
         {
-            string stamped = DateTime.Now.ToString("HH:mm:ss") + "  " + Clean(line);
-            lock (_lock) _all.Append(stamped).Append("\r\n");
-            Lines.Enqueue(stamped);
+            Log(Msg.Raw(line));
+        }
+
+        public void Error(Msg m)
+        {
+            Interlocked.Increment(ref Errors);
+            Log(Texte.Both(TextId.LogError, m));
+            lock (_lock) if (Problems.Count < 200) Problems.Add(Texte.Get(TextId.ProblemError, Clean(m.Ui)));
         }
 
         public void Error(string line)
         {
-            Interlocked.Increment(ref Errors);
-            Log("FEHLER " + line);
-            lock (_lock) if (Problems.Count < 200) Problems.Add("Fehler: " + Clean(line));
+            Error(Msg.Raw(line));
+        }
+
+        public void Warn(Msg m)
+        {
+            Interlocked.Increment(ref Warnings);
+            Log(Texte.Both(TextId.LogNote, m));
+            lock (_lock) if (Problems.Count < 200) Problems.Add(Texte.Get(TextId.ProblemNote, Clean(m.Ui)));
         }
 
         public void Warn(string line)
         {
-            Interlocked.Increment(ref Warnings);
-            Log("Hinweis: " + line);
-            lock (_lock) if (Problems.Count < 200) Problems.Add("Hinweis: " + Clean(line));
+            Warn(Msg.Raw(line));
         }
 
         public void Entry(string name, string status, string text)

@@ -1,5 +1,7 @@
 # Profil Pilot
 
+[English version](README.en.md)
+
 Zieht Benutzerprofile um, wenn ein PC in eine neue Domäne kommt und der Benutzer dort ein neues Konto bekommt.
 Entweder die wichtigsten Daten im Kopiermodus (ohne Administratorrechte) oder das komplette Profil samt Windows- und Programmeinstellungen mit dem User State Migration Tool (USMT) von Microsoft.
 Im Design von Windows 11 (hell und dunkel, mit der Windows-Akzentfarbe).
@@ -32,12 +34,13 @@ Die Screenshots zeigen erfundene Beispieldaten. Sie entstehen automatisch beim E
 - **Vorsichtig beim Wiederherstellen** – vorhandene Dateien nur ersetzen, wenn die Sicherung neuer ist; Dateien werden erst vollständig geschrieben und dann ausgetauscht; Netzlaufwerke, Drucker und eigene Ordner nur nach ausdrücklicher Bestätigung
 - **Komplettes Profil (USMT)** – ScanState und LoadState mit Kontozuordnung (`/mu`), auf demselben PC mit Hardlinks in Minuten; für einen anderen PC mit Kennwort verschlüsselt (AES-256), mit Platzprüfung, Prüfung der Sicherung und wählbarem Umfang. USMT wird nicht mitgeliefert: Profil Pilot installiert es auf Knopfdruck direkt von Microsoft oder kopiert es aus einem vorhandenen Windows ADK
 - **Passwörter** – keine Entnahme aus den Browsern; die Seite „Vor dem Umzug“ führt zur Export- und Importfunktion des Browsers bzw. zur Synchronisierung
+- **Deutsch und Englisch** – Sprache automatisch nach Windows oder unter Einstellungen › Sprache; Anleitung als `Liesmich.txt` und `Readme.txt`
 - **Update-Prüfung** – sucht kurz nach jedem Start auf GitHub nach einer neuen Version; „Jetzt aktualisieren“ lädt sie herunter, ersetzt die EXE und startet neu (abschaltbar im Info-Fenster). Auf Wunsch „Automatisch aktualisieren“. Installiert werden nur Updates mit gültiger Signatur des Herausgebers (signiertes Manifest neben dem ZIP im Release)
 
 ## Installation
 
 1. Unter [Releases](../../releases) die neueste `Profil-Pilot-<Version>.zip` herunterladen.
-2. `Profil Pilot.exe` (und `Liesmich.txt`) in einen eigenen Ordner mit Schreibrechten entpacken, z. B. `C:\Tools\Profil Pilot` oder auf einen USB-Stick.
+2. `Profil Pilot.exe` (mit `Liesmich.txt` und `Readme.txt`) in einen eigenen Ordner mit Schreibrechten entpacken, z. B. `C:\Tools\Profil Pilot` oder auf einen USB-Stick.
 3. Im alten Profil starten, „Vor dem Umzug“ durchgehen, „Sichern“. Nach dem Domänenwechsel im neuen Konto starten und „Wiederherstellen“.
 
 Voraussetzungen: Windows 10 (ab Version 1803) oder 11 mit .NET Framework 4.7.2 oder neuer – ist dort vorhanden. Für die Seite „Komplettes Profil“ Administratorrechte und USMT (wird auf Wunsch von Microsoft installiert).
@@ -58,6 +61,7 @@ Die Version (Haupt.Neben.Jahr.MonatTag) wird dabei automatisch hochgezählt, die
 | `Release\` | ZIP und signiertes Manifest der aktuellen Version |
 | `Erstellen.bat` | Build-Skript |
 | `Liesmich.txt` | Ausführliche Beschreibung |
+| `Readme.txt` | Ausführliche Beschreibung auf Englisch |
 
 ## Lizenz
 

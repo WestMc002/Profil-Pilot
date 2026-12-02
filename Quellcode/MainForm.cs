@@ -73,7 +73,7 @@ namespace ProfilPilot
             StartPosition = FormStartPosition.Manual;
             using (var g = CreateGraphics()) k = g.DpiX / 96f;
 
-            _header = new HeaderPanel(Ui.AppName, "Benutzerprofil sichern und in ein neues Profil übernehmen", k);
+            _header = new HeaderPanel(Ui.AppName, Texte.Get(TextId.AppSubtitle), k);
             _footer = new SignatureFooter(k);
 
             // ---------- Seiten ----------
@@ -134,15 +134,15 @@ namespace ProfilPilot
                 if (Prefs.NavPinned) SetNavPinned(false);
                 else { _navOpen = !_navOpen; ApplyNav(); }
             });
-            _navMenu.AccessibleName = "Navigation aus- bzw. einklappen";
-            _tip.SetToolTip(_navMenu, "Navigation aus- bzw. einklappen");
+            _navMenu.AccessibleName = Texte.Get(TextId.ToggleNavigation);
+            _tip.SetToolTip(_navMenu, Texte.Get(TextId.ToggleNavigation));
             _navPin = AddNav("", MenuHelper.Pin, () => SetNavPinned(!Prefs.NavPinned));
             _navPin.IconOnly = true;
-            _navPrep = AddNav("Vor dem Umzug", MenuHelper.Checklist, () => { _userNavigated = true; ShowPage(_prep); });
-            _navBackup = AddNav("Sichern", MenuHelper.Upload, () => { _userNavigated = true; ShowPage(_backup); });
-            _navRestore = AddNav("Wiederherstellen", MenuHelper.Download, () => { _userNavigated = true; ShowPage(_restore); });
-            _navUsmt = AddNav("Komplettes Profil (USMT)", MenuHelper.Sync, () => { _userNavigated = true; ShowPage(_usmt); });
-            _navMore = AddNav("Einstellungen", MenuHelper.Settings, ShowSettingsMenu);
+            _navPrep = AddNav(Texte.Get(TextId.NavPrep), MenuHelper.Checklist, () => { _userNavigated = true; ShowPage(_prep); });
+            _navBackup = AddNav(Texte.Get(TextId.NavBackup), MenuHelper.Upload, () => { _userNavigated = true; ShowPage(_backup); });
+            _navRestore = AddNav(Texte.Get(TextId.NavRestore), MenuHelper.Download, () => { _userNavigated = true; ShowPage(_restore); });
+            _navUsmt = AddNav(Texte.Get(TextId.NavUsmt), MenuHelper.Sync, () => { _userNavigated = true; ShowPage(_usmt); });
+            _navMore = AddNav(Texte.Get(TextId.NavSettings), MenuHelper.Settings, ShowSettingsMenu);
             _nav.Resize += (s, e) => LayoutNav();
             _navTimer.Tick += (s, e) =>
             {
@@ -217,7 +217,7 @@ namespace ProfilPilot
         {
             if (_updateGate)
             {
-                MessageBox.Show(this, "Profil Pilot wird gerade aktualisiert und startet gleich neu. Bitte danach erneut starten.",
+                MessageBox.Show(this, Texte.Get(TextId.UpdatingRestartSoon),
                     Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return false;
             }
@@ -253,7 +253,7 @@ namespace ProfilPilot
             catch (System.ComponentModel.Win32Exception ex)
             {
                 if (ex.NativeErrorCode != 1223) // 1223 = in der Abfrage abgebrochen
-                    MessageBox.Show(this, "Profil Pilot konnte nicht mit Administratorrechten gestartet werden.\r\n\r\n" + ex.Message, Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(this, Texte.Get(TextId.ElevatedStartFailed, ex.Message), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             Close();
@@ -286,7 +286,7 @@ namespace ProfilPilot
             if (_job != null && !_exitForUpdate)
             {
                 e.Cancel = true;
-                if (MessageBox.Show(this, "Es läuft gerade ein Vorgang.\r\n\r\nAbbrechen und Profil Pilot beenden?", Ui.AppName,
+                if (MessageBox.Show(this, Texte.Get(TextId.JobRunningExit), Ui.AppName,
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
                 {
                     _closeWhenDone = true;
@@ -316,7 +316,7 @@ namespace ProfilPilot
             _notice.Cursor = Cursors.Hand;
             _notice.Click -= HideNotice;
             _notice.Click += HideNotice;
-            _tip.SetToolTip(_notice, "Klicken zum Ausblenden");
+            _tip.SetToolTip(_notice, Texte.Get(TextId.ClickToHide));
             if (color != Ui.Red) _noticeTimer.Start();
         }
 
@@ -339,18 +339,18 @@ namespace ProfilPilot
                 if (result != null && result.StartsWith("OK"))
                 {
                     string v = result.Substring(2).Trim();
-                    SetNotice("Update auf Version " + v + " installiert.", Ui.Green);
+                    SetNotice(Texte.Get(TextId.UpdateInstalledNotice, v), Ui.Green);
                     ErrorLog.Add("Update", "Update auf Version " + v + " installiert");
                 }
                 else if (result != null && result.StartsWith("ZURUECK"))
                 {
-                    SetNotice("Vorherige Version wiederhergestellt – das Update kann jetzt erneut installiert werden.", Ui.Green);
+                    SetNotice(Texte.Get(TextId.PreviousVersionRestoredNotice), Ui.Green);
                     ErrorLog.Add("Update", "Vorherige Version wiederhergestellt");
                 }
                 else if (result != null)
                 {
                     ErrorLog.Add("Update", "Update nicht installiert: " + result);
-                    SetNotice("Update nicht installiert – die bisherige Version läuft weiter. Einzelheiten stehen im Fehlerprotokoll.", Ui.Red);
+                    SetNotice(Texte.Get(TextId.UpdateNotInstalledNotice), Ui.Red);
                 }
             }
             // still kurz nach jedem Start ohne die 20-Stunden-Sperre; danach alle 6 Stunden nachsehen, ob die Prüfung fällig ist
@@ -370,12 +370,12 @@ namespace ProfilPilot
                     // erst nach dem bestätigten Ende der alten Instanz installieren (Referenz: Wake on LAN 1.81,
                     // Fensterpositionen wiederherstellen 2.74: WaitForOldInstance); sonst melden und nichts tun
                     int old = InstallNowWaitFor;
-                    string waitProblem = await Task.Run(() => WaitForOldInstance(old, 10000));
+                    Msg waitProblem = await Task.Run(() => WaitForOldInstance(old, 10000));
                     if (waitProblem != null)
                     {
-                        ErrorLog.Add("Update", "Update nicht installiert: " + waitProblem);
-                        MessageBox.Show(this, "Update nicht installiert – " + waitProblem + "\r\n\r\nBitte Profil Pilot vollständig beenden, neu starten und dann aktualisieren.",
-                            "Update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        ErrorLog.Add("Update", "Update nicht installiert: " + waitProblem.De);
+                        MessageBox.Show(this, Texte.Get(TextId.UpdateNotInstalledRestart, waitProblem),
+                            Texte.Get(TextId.UpdateTitle), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         return;
                     }
                     await CheckForUpdates(true);
@@ -389,16 +389,16 @@ namespace ProfilPilot
         /// Über PROCESS_QUERY_LIMITED_INFORMATION und GetExitCodeProcess, weil ein normaler Prozess auf einen erhöhten nicht
         /// mit SYNCHRONIZE warten darf. Referenz: Fensterpositionen wiederherstellen ab 2.74, Wake on LAN ab 1.81.
         /// </summary>
-        private static string WaitForOldInstance(int pid, int timeout)
+        private static Msg WaitForOldInstance(int pid, int timeout)
         {
-            if (pid <= 0) return "Die vorherige Instanz ist unbekannt (Start ohne Prozess-ID).";
-            if (pid == System.Diagnostics.Process.GetCurrentProcess().Id) return "Ungültige Prozess-ID der vorherigen Instanz.";
+            if (pid <= 0) return Texte.Both(TextId.OldInstanceUnknown);
+            if (pid == System.Diagnostics.Process.GetCurrentProcess().Id) return Texte.Both(TextId.OldInstanceInvalidPid);
             IntPtr h = OpenProcess(0x1000, false, pid);
             if (h == IntPtr.Zero)
             {
                 int error = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
                 if (error == 87) return null; // ERROR_INVALID_PARAMETER: kein Prozess mit dieser ID mehr
-                return "Kein Zugriff auf die vorherige Instanz (Windows-Fehler " + error + ").";
+                return Texte.Both(TextId.OldInstanceNoAccess, error);
             }
             try
             {
@@ -407,9 +407,9 @@ namespace ProfilPilot
                 {
                     uint code;
                     if (!GetExitCodeProcess(h, out code))
-                        return "Zustand der vorherigen Instanz nicht lesbar (Windows-Fehler " + System.Runtime.InteropServices.Marshal.GetLastWin32Error() + ").";
+                        return Texte.Both(TextId.OldInstanceUnreadable, System.Runtime.InteropServices.Marshal.GetLastWin32Error());
                     if (code != 259) return null; // nicht mehr STILL_ACTIVE
-                    if (timer.ElapsedMilliseconds >= timeout) return "Die vorherige Instanz läuft nach " + (timeout / 1000) + " Sekunden noch.";
+                    if (timer.ElapsedMilliseconds >= timeout) return Texte.Both(TextId.OldInstanceStillRunning, timeout / 1000);
                     System.Threading.Thread.Sleep(200);
                 }
             }
@@ -450,14 +450,14 @@ namespace ProfilPilot
         /// <summary>Stand für das Info-Fenster: Symbol, Überschrift und zweite Zeile.</summary>
         private UpdateStatus UpdateState()
         {
-            string last = Prefs.UpdateLast == DateTime.MinValue ? "" : "Zuletzt geprüft " + Prefs.UpdateLast.ToString("dd.MM.yyyy");
+            string last = Prefs.UpdateLast == DateTime.MinValue ? "" : Texte.Get(TextId.LastChecked, Texte.Date(Prefs.UpdateLast));
             if (_updateError != null && _updateError.Kind == UpdateKind.Failed) return _updateError;
             if (_update != null && _update.Problem != null)
-                return new UpdateStatus(UpdateKind.Available, "Version " + _update.Version + " verfügbar", _update.Problem) { More = _update.ProblemDetail ?? "" };
-            if (_update != null) return new UpdateStatus(UpdateKind.Available, "Version " + _update.Version + " verfügbar", last);
+                return new UpdateStatus(UpdateKind.Available, Texte.Get(TextId.VersionAvailable, _update.Version), _update.Problem) { More = _update.ProblemDetail ?? "" };
+            if (_update != null) return new UpdateStatus(UpdateKind.Available, Texte.Get(TextId.VersionAvailable, _update.Version), last);
             if (_updateError != null) return _updateError;
-            if (Prefs.UpdateLast == DateTime.MinValue) return new UpdateStatus(UpdateKind.Unknown, "Noch nicht geprüft", "");
-            return new UpdateStatus(UpdateKind.Current, "Aktuell", last);
+            if (Prefs.UpdateLast == DateTime.MinValue) return new UpdateStatus(UpdateKind.Unknown, Texte.Get(TextId.NotCheckedYet), "");
+            return new UpdateStatus(UpdateKind.Current, Texte.Get(TextId.UpToDate), last);
         }
 
         private Task<UpdateStatus> CheckForUpdates(bool manual) { return CheckForUpdates(manual, false); }
@@ -513,19 +513,19 @@ namespace ProfilPilot
             show = show && _update != null;
             if (show)
             {
-                _updateBar.Text = "Neue Version " + _update.Version + " verfügbar – installiert ist " + Ui.Version + ".";
+                _updateBar.Text = Texte.Get(TextId.UpdateBarText, _update.Version, Ui.Version);
                 string blocker = UpdateCheck.InstallBlocker();
                 if (blocker == null && _update.Problem != null)
-                    blocker = "Profil Pilot installiert dieses Update nicht: " + _update.Problem + " " + _update.ProblemDetail + " Die Release-Seite ist trotzdem erreichbar.";
+                    blocker = Texte.Get(TextId.UpdateNotInstalledBecause, _update.Problem, _update.ProblemDetail);
                 // nicht abgeschlossenes Update: „Jetzt aktualisieren“ bietet die Wiederherstellung an
                 bool repair = blocker == UpdateCheck.PendingText;
                 bool restart = !InstallNow && UpdateCheck.OnlyElevationBlocks(_update);
                 _updateBar.Install.Enabled = UpdateCheck.CanInstall(_update) || repair || restart;
-                if (repair) blocker += " Ein Klick stellt die vorherige Version wieder her.";
-                if (restart) blocker = "Profil Pilot läuft mit Administratorrechten: Ein Klick startet es mit normalen Rechten neu und installiert dann das Update.";
-                _tip.SetToolTip(_updateBar.Install, blocker ?? (string.IsNullOrEmpty(_update.ZipUrl) ? "Im Release ist keine passende ZIP-Datei." :
-                    "ZIP herunterladen, Programm beenden, EXE und Liesmich ersetzen und neu starten.\r\nEinstellungen und Sicherungen bleiben erhalten."));
-                _tip.SetToolTip(_updateBar, string.IsNullOrEmpty(_update.Notes) ? "Die Änderungen stehen auf der Release-Seite." : "Änderungen:\r\n" + _update.Notes);
+                if (repair) blocker += Texte.Get(TextId.ClickRestoresPrevious);
+                if (restart) blocker = Texte.Get(TextId.ClickRestartsUnelevated);
+                _tip.SetToolTip(_updateBar.Install, blocker ?? (string.IsNullOrEmpty(_update.ZipUrl) ? Texte.Get(TextId.NoMatchingZip) :
+                    Texte.Get(TextId.UpdateInstallTip)));
+                _tip.SetToolTip(_updateBar, string.IsNullOrEmpty(_update.NotesShown) ? Texte.Get(TextId.ChangesOnReleasePage) : Texte.Get(TextId.ChangesTip, _update.NotesShown));
             }
             if (show == _updateHost.Visible) return;
             _updateHost.Visible = show;
@@ -590,12 +590,12 @@ namespace ProfilPilot
             if (Busy)
             {
                 if (!automatic)
-                    MessageBox.Show(this, "Es läuft gerade ein Vorgang. Bitte erst danach aktualisieren.", "Update", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show(this, Texte.Get(TextId.JobRunningUpdateLater), Texte.Get(TextId.UpdateTitle), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             if (!automatic && UpdateCheck.Busy)
             {
-                MessageBox.Show(this, "Ein Update läuft bereits.", "Update", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, Texte.Get(TextId.UpdateAlreadyRunning), Texte.Get(TextId.UpdateTitle), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             UpdateCheck.QuietCleanup();
@@ -613,9 +613,8 @@ namespace ProfilPilot
             if (!automatic && !InstallNow && UpdateCheck.OnlyElevationBlocks(info))
             {
                 // nicht mit Administratorrechten aktualisieren, sondern mit normalen Rechten neu starten und dort installieren
-                if (MessageBox.Show(this, "Profil Pilot läuft gerade mit Administratorrechten. Für das Update startet Profil Pilot mit normalen Rechten neu " +
-                    "und installiert dann Version " + info.Version + ".\r\nEinstellungen und Sicherungen bleiben erhalten.\r\n\r\nJetzt aktualisieren?",
-                    "Update", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                if (MessageBox.Show(this, Texte.Get(TextId.ElevatedUpdateQuestion, info.Version),
+                    Texte.Get(TextId.UpdateTitle), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
                 if (Busy) return; // während der Rückfrage gestartet
                 if (UpdateCheck.RestartUnelevated(false))
                 {
@@ -627,26 +626,25 @@ namespace ProfilPilot
             }
             if (!automatic && !UpdateCheck.CanInstall(info))
             {
-                string why = UpdateCheck.InstallBlocker() ?? (info.Problem != null ? "Profil Pilot installiert dieses Update nicht: " + info.Problem +
-                    (string.IsNullOrEmpty(info.ProblemDetail) ? "" : "\r\n\r\n" + info.ProblemDetail) : "Im Release ist keine passende ZIP-Datei.");
-                if (MessageBox.Show(this, why + "\r\n\r\nRelease-Seite auf GitHub öffnen?", "Update", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                string why = UpdateCheck.InstallBlocker() ?? (info.Problem != null ? Texte.Get(TextId.UpdateNotInstalledProblem, info.Problem) +
+                    (string.IsNullOrEmpty(info.ProblemDetail) ? "" : "\r\n\r\n" + info.ProblemDetail) : Texte.Get(TextId.NoMatchingZip));
+                if (MessageBox.Show(this, Texte.Get(TextId.OpenReleasePageQuestion, why), Texte.Get(TextId.UpdateTitle), MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
                     OpenReleasePage();
                 return;
             }
-            if (!automatic && MessageBox.Show(this, "Profil Pilot wird beendet, auf Version " + info.Version + " aktualisiert und neu gestartet.\r\n" +
-                "Einstellungen und Sicherungen bleiben erhalten.\r\n\r\nJetzt aktualisieren?", "Update", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            if (!automatic && MessageBox.Show(this, Texte.Get(TextId.UpdateQuestion, info.Version), Texte.Get(TextId.UpdateTitle), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             if (Busy) return; // während der Rückfrage gestartet
             // ab hier startet kein neuer Vorgang mehr (Regel „Hintergrundarbeit vor dem Beenden“); unmittelbar vor dem Start
             // des Update-Skripts wird noch einmal geprüft
             _updateGate = true;
-            UpdateCheck.BeforeStart = () => _job != null ? "Es läuft gerade ein Vorgang." : null;
+            UpdateCheck.BeforeStart = () => _job != null ? Texte.German(TextId.JobRunning) : null;
             _installing = true;
             foreach (var b in new[] { _updateBar.Install, _updateBar.Page, _updateBar.Later }) b.Enabled = false;
             string barText = _updateBar.Text;
             try
             {
-                _updateBar.Text = "Lade Version " + info.Version + " …";
-                await UpdateCheck.Install(info, percent => Post(() => _updateBar.Text = "Lade Version " + info.Version + " … " + percent + " %"), false);
+                _updateBar.Text = Texte.Get(TextId.DownloadingVersion, info.Version);
+                await UpdateCheck.Install(info, percent => Post(() => _updateBar.Text = Texte.Get(TextId.DownloadingVersionPercent, info.Version, percent)), false);
                 ErrorLog.Add("Update", "Update auf Version " + info.Version + " wird " + (automatic ? "automatisch " : "") + "installiert");
                 _exitForUpdate = true; // wirklich beenden – das Skript wartet darauf und startet neu
                 Close();
@@ -664,7 +662,7 @@ namespace ProfilPilot
                     // doch noch ein Vorgang: verschieben; automatisch erneut, sobald er fertig ist (SetJob ruft TryAutoUpdate)
                     ErrorLog.Add("Update", ex.Message);
                     if (!automatic)
-                        MessageBox.Show(this, "Es läuft gerade ein Vorgang. Bitte erst danach aktualisieren.", "Update", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        MessageBox.Show(this, Texte.Get(TextId.JobRunningUpdateLater), Texte.Get(TextId.UpdateTitle), MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
                 if (automatic)
@@ -673,11 +671,11 @@ namespace ProfilPilot
                     _updateError = UpdateStatus.FromError(ex);
                     ErrorLog.Add("Update", "Automatisches Update fehlgeschlagen: " + ex.Message);
                     if (report)
-                        MessageBox.Show(this, "Update nicht installiert – Profil Pilot läuft in der bisherigen Version weiter.\r\n\r\n" + ex.Message,
-                            "Update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        MessageBox.Show(this, Texte.Get(TextId.AutoUpdateFailed, ex.Message),
+                            Texte.Get(TextId.UpdateTitle), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
-                MessageBox.Show(this, ex.Message, "Update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, ex.Message, Texte.Get(TextId.UpdateTitle), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
 
@@ -722,23 +720,24 @@ namespace ProfilPilot
             _navMenuOpen = true;
             var b = new ModernMenuBuilder(this);
             var menu = b.CreateMenu();
-            menu.Items.Add(b.Item("Info über " + Ui.AppName, MenuHelper.Info, () => AboutDialog.ShowFor(this)));
-            menu.Items.Add(b.Item("Anleitung", MenuHelper.Document, () =>
+            menu.Items.Add(b.Item(Texte.Get(TextId.AboutApp, Ui.AppName), MenuHelper.Info, () => AboutDialog.ShowFor(this)));
+            menu.Items.Add(b.Item(Texte.Get(TextId.Manual), MenuHelper.Document, () =>
             {
-                string p = Path.Combine(Application.StartupPath, "Liesmich.txt");
+                string p = ManualPath;
                 if (File.Exists(p)) Ui.Open(p);
-                else MessageBox.Show(this, "Liesmich.txt wurde im Programmordner nicht gefunden.", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                else MessageBox.Show(this, Texte.Get(TextId.ManualNotFound, Path.GetFileName(p)), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
             }));
+            menu.Items.Add(LanguageMenu(b));
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(b.Item("Protokolle öffnen", MenuHelper.Folder, () =>
+            menu.Items.Add(b.Item(Texte.Get(TextId.OpenLogs), MenuHelper.Folder, () =>
             {
                 try { Directory.CreateDirectory(Settings.LogFolder); } catch { }
                 Shell.OpenFolder(Settings.LogFolder);
             }));
-            menu.Items.Add(b.Item("Fehlerprotokoll", MenuHelper.Document, () =>
+            menu.Items.Add(b.Item(Texte.Get(TextId.ErrorLogMenu), MenuHelper.Document, () =>
             {
                 if (File.Exists(ErrorLog.FilePath)) Shell.OpenText(ErrorLog.FilePath);
-                else MessageBox.Show(this, "Das Fehlerprotokoll ist leer.", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                else MessageBox.Show(this, Texte.Get(TextId.ErrorLogEmpty), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
             }));
             menu.Closed += (s, e) =>
             {
@@ -748,6 +747,70 @@ namespace ProfilPilot
                 BeginInvoke(new Action(menu.Dispose));
             };
             MenuHelper.ShowOnScreen(menu, _navMore, new Point(_navMore.Width + S(4), _navMore.Height), ToolStripDropDownDirection.AboveRight);
+        }
+
+        /// <summary>
+        /// Anleitung in der eingestellten Sprache: Deutsch = Liesmich.txt, sonst Readme.txt. Fehlt die Datei (Readme.txt kommt
+        /// per Update erst mit dem zweiten Update nach der Umstellung), die andere Sprache.
+        /// </summary>
+        public static string ManualPath
+        {
+            get
+            {
+                bool german = Texte.IsGerman;
+                string path = Path.Combine(Application.StartupPath, german ? "Liesmich.txt" : "Readme.txt");
+                if (File.Exists(path)) return path;
+                string other = Path.Combine(Application.StartupPath, german ? "Readme.txt" : "Liesmich.txt");
+                return File.Exists(other) ? other : path;
+            }
+        }
+
+        /// <summary>Untermenü „Sprache“: Automatisch (mit der erkannten Sprache), Deutsch, English. Gilt nach einem Neustart.</summary>
+        private ToolStripMenuItem LanguageMenu(ModernMenuBuilder b)
+        {
+            var parent = b.Item(Texte.Get(TextId.Language), MenuHelper.Globe, null);
+            foreach (UiLanguage option in new[] { UiLanguage.Auto, UiLanguage.DE, UiLanguage.EN })
+            {
+                UiLanguage selection = option;
+                string label = option == UiLanguage.DE ? "Deutsch" : option == UiLanguage.EN ? "English"
+                    : Texte.Get(TextId.LanguageAuto, Texte.ResolveLanguage(UiLanguage.Auto) == UiLanguage.DE ? "Deutsch" : "English");
+                var item = b.Item(label, '\0', () => ChangeLanguage(selection));
+                item.Radio = true;
+                item.Checked = Prefs.Language == option;
+                parent.DropDownItems.Add(item);
+            }
+            b.StyleDropDown(parent);
+            return parent;
+        }
+
+        private void ChangeLanguage(UiLanguage selection)
+        {
+            if (Prefs.Language == selection) return;
+            Prefs.Language = selection;
+            SavePrefs();
+            if (Texte.ResolveLanguage(selection) == Texte.Language) return; // gleiche Sprache, nur die Einstellung geändert
+            if (_demo || ElevatedMode || Busy)
+            {
+                MessageBox.Show(this, Texte.Get(TextId.LanguageNextStart), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (MessageBox.Show(this, Texte.Get(TextId.LanguageRestartQuestion), Ui.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            if (Busy) return; // während der Rückfrage gestartet
+            try
+            {
+                var psi = new ProcessStartInfo(Application.ExecutablePath, "--neustart")
+                {
+                    UseShellExecute = false,
+                    WorkingDirectory = Application.StartupPath
+                };
+                using (Process.Start(psi)) { }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, Texte.Get(TextId.RestartFailed, ex.Message), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            Close();
         }
 
         // ================================================================== Navigation (wie Wake on LAN)
@@ -794,7 +857,7 @@ namespace ProfilPilot
             _nav.BringToFront();
             _navPin.Visible = open;
             _navPin.Glyph = pinned ? MenuHelper.Unpin : MenuHelper.Pin;
-            string pinText = pinned ? "Navigation lösen (einklappbar)" : "Navigation anpinnen";
+            string pinText = pinned ? Texte.Get(TextId.UnpinNavigation) : Texte.Get(TextId.PinNavigation);
             _navPin.AccessibleName = pinText;
             _tip.SetToolTip(_navPin, pinText);
             _nav.Invalidate();

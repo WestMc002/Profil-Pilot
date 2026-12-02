@@ -217,10 +217,11 @@ namespace ProfilPilot
             return SetDefaultPrinter(name) ? 0 : Marshal.GetLastWin32Error();
         }
 
-        public static string ErrorText(int code)
+        /// <summary>Meldung von Windows zum Fehlercode (im Original), sonst „Fehler n“.</summary>
+        public static Msg ErrorText(int code)
         {
-            try { return new Win32Exception(code).Message + " (" + code + ")"; }
-            catch { return "Fehler " + code; }
+            try { return Msg.Raw(new Win32Exception(code).Message + " (" + code + ")"); }
+            catch { return Texte.Both(TextId.ErrorCode, code); }
         }
     }
 

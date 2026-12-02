@@ -70,12 +70,13 @@ namespace ProfilPilot
             return false;
         }
 
-        public string Describe()
+        public Msg Describe()
         {
-            var parts = new List<string>();
-            if (Patterns.Count > 0) parts.Add(string.Join("; ", Patterns));
-            if (MaxBytes > 0) parts.Add("Dateien über " + Paths.Size(MaxBytes));
-            return string.Join(", ", parts);
+            var de = new List<string>();
+            var ui = new List<string>();
+            if (Patterns.Count > 0) { de.Add(string.Join("; ", Patterns)); ui.Add(string.Join("; ", Patterns)); }
+            if (MaxBytes > 0) { de.Add(Texte.German(TextId.FilesOver, Paths.Size(MaxBytes))); ui.Add(Texte.Get(TextId.FilesOver, Paths.Size(MaxBytes))); }
+            return new Msg(string.Join(", ", de), string.Join(", ", ui));
         }
     }
 
@@ -186,26 +187,27 @@ namespace ProfilPilot
         {
             // Quelle und Ziel: die ganze Pfadkette einschließlich der Wurzel darf über keine Verknüpfung führen; beide
             // Wurzeln bleiben bis zum Ende gesperrt, darunter wird jeder Ordner gesperrt, solange er bearbeitet wird
-            string why = Paths.LinkInChain(dst);
-            if (why != null)
+            string link = Paths.LinkInChain(dst);
+            if (link != null)
             {
                 r.Failed++;
-                _job.Error("Nicht kopiert: Der Pfad führt über eine Verknüpfung („" + why + "“).");
+                _job.Error(Texte.Both(TextId.NotCopiedLink, link));
                 return;
             }
+            Msg why;
             try { Directory.CreateDirectory(LongPath.L(dst)); }
             catch (Exception ex)
             {
                 r.Failed++;
-                _job.Error("Ordner nicht angelegt: " + dst + " – " + ex.Message);
+                _job.Error(Texte.Both(TextId.DirNotCreated, dst, Texte.Of(ex)));
                 return;
             }
             using (var srcRoot = Paths.LockDir(src, null, out why))
             {
-                if (srcRoot == null) { r.Failed++; _job.Error("Nicht kopiert: " + why); return; }
+                if (srcRoot == null) { r.Failed++; _job.Error(Texte.Both(TextId.NotCopied, why)); return; }
                 using (var dstRoot = Paths.LockDir(dst, null, out why))
                 {
-                    if (dstRoot == null) { r.Failed++; _job.Error("Nicht kopiert: " + why); return; }
+                    if (dstRoot == null) { r.Failed++; _job.Error(Texte.Both(TextId.NotCopied, why)); return; }
                     CopyTree(srcRoot, dstRoot, exclude, r);
                 }
             }
@@ -228,11 +230,11 @@ namespace ProfilPilot
                     catch (Exception ex)
                     {
                         r.Failed++;
-                        _job.Error("Ordner nicht angelegt: " + ddir + " – " + ex.Message);
+                        _job.Error(Texte.Both(TextId.DirNotCreated, ddir, Texte.Of(ex)));
                         continue;
                     }
                 }
-                string why = null;
+                Msg why = null;
                 DirLock sl = top ? srcRoot : Paths.LockDir(sdir, srcRoot, out why), dl = null;
                 if (sl != null) dl = top ? dstRoot : Paths.LockDir(ddir, dstRoot, out why);
                 try
@@ -240,7 +242,7 @@ namespace ProfilPilot
                     if (sl == null || dl == null)
                     {
                         r.Skipped++;
-                        _job.Warn("Übersprungen: " + (why ?? "„" + sdir + "“ lässt sich nicht sperren oder führt über eine Verknüpfung."));
+                        _job.Warn(Texte.Both(TextId.SkippedWhy, why ?? Texte.Both(TextId.CannotLockOrLink, sdir)));
                         continue;
                     }
                     _srcLock = sl;
@@ -268,7 +270,7 @@ namespace ProfilPilot
                 catch (Exception ex)
                 {
                     r.Failed++;
-                    _job.Error("Ordner nicht lesbar: " + sdir + " – " + ex.Message);
+                    _job.Error(Texte.Both(TextId.DirNotReadable, sdir, Texte.Of(ex)));
                     return;
                 }
                 foreach (var e in entries)
@@ -280,7 +282,7 @@ namespace ProfilPilot
                         if (Paths.IsLink(s, e.Attributes))
                         {
                             r.Skipped++;
-                            _job.Log("Übersprungen (Ordner-Verknüpfung): " + s);
+                            _job.Log(Texte.Both(TextId.SkippedDirLink, s));
                             continue;
                         }
                         if (Excluded(s, exclude)) continue;
@@ -291,13 +293,13 @@ namespace ProfilPilot
                     if (Paths.IsLink(s, e.Attributes))
                     {
                         r.Skipped++;
-                        _job.Log("Übersprungen (Datei-Verknüpfung): " + s);
+                        _job.Log(Texte.Both(TextId.SkippedFileLink, s));
                         continue;
                     }
                     if (IsCloudOnly(e.Attributes))
                     {
                         r.Cloud++;
-                        _job.Log("Nur in OneDrive, nicht heruntergeladen: " + s);
+                        _job.Log(Texte.Both(TextId.OnlyInOneDrive, s));
                         continue;
                     }
                     var fi = e as FileInfo;
@@ -305,8 +307,8 @@ namespace ProfilPilot
                     if (Filter != null && Filter.Excludes(e.Name, fi.Length))
                     {
                         r.Excluded++;
-                        if (++_excludedLogged <= 200) _job.Log("Ausgeschlossen: " + s);
-                        else if (_excludedLogged == 201) _job.Log("Weitere ausgeschlossene Dateien werden nicht einzeln aufgeführt.");
+                        if (++_excludedLogged <= 200) _job.Log(Texte.Both(TextId.Excluded, s));
+                        else if (_excludedLogged == 201) _job.Log(Texte.Both(TextId.MoreExcluded));
                         continue;
                     }
                     CopyFile(fi, s, d, r);
@@ -330,19 +332,20 @@ namespace ProfilPilot
                 if (Paths.IsLink(s, fi.Attributes))
                 {
                     r.Skipped++;
-                    _job.Log("Übersprungen (Datei-Verknüpfung): " + s);
+                    _job.Log(Texte.Both(TextId.SkippedFileLink, s));
                     _job.AddBytes(len);
                     _job.AddFiles(1);
                     return false;
                 }
                 // Quell- und Zielordner gesperrt (von CopyTree oder hier für diese eine Datei)
-                string sdir = Path.GetDirectoryName(s), dir = Path.GetDirectoryName(d), why = null;
+                string sdir = Path.GetDirectoryName(s), dir = Path.GetDirectoryName(d);
+                Msg why = null;
                 DirLock sl = _srcLock != null && Paths.Same(_srcLock.Path, sdir) ? _srcLock : (ownSrc = Paths.LockDir(sdir, null, out why));
                 DirLock dl = sl == null ? null : _dstLock != null && Paths.Same(_dstLock.Path, dir) ? _dstLock : (ownDst = Paths.LockDir(dir, null, out why));
                 if (sl == null || dl == null || Paths.IsLink(d))
                 {
                     r.Failed++;
-                    _job.Error("Nicht kopiert: " + (why ?? "„" + d + "“ ist eine Verknüpfung."));
+                    _job.Error(Texte.Both(TextId.NotCopied, why ?? Texte.Both(TextId.IsLink, d)));
                     _job.AddBytes(len);
                     _job.AddFiles(1);
                     return false;
@@ -361,7 +364,7 @@ namespace ProfilPilot
                     if (OnlyNewer && target.LastWriteTimeUtc > fi.LastWriteTimeUtc.AddSeconds(2))
                     {
                         r.Skipped++;
-                        _job.Log("Im Ziel neuer, nicht ersetzt: " + d);
+                        _job.Log(Texte.Both(TextId.NewerInTarget, d));
                         _job.AddBytes(len);
                         _job.AddFiles(1);
                         return true;
@@ -371,7 +374,7 @@ namespace ProfilPilot
                 using (var input = new FileStream(LongPath.L(s), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan))
                 {
                     // geöffnete Datei über ihr Handle prüfen: liegt sie wirklich im gesperrten Ordner (keine Verknüpfung)?
-                    if (!Paths.FileIn(input.SafeFileHandle, sl, Path.GetFileName(s))) throw new IOException("„" + s + "“ ist eine Verknüpfung.");
+                    if (!Paths.FileIn(input.SafeFileHandle, sl, Path.GetFileName(s))) throw new MsgException(Texte.Both(TextId.IsLink, s));
                     using (var output = new FileStream(LongPath.L(tmp), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16))
                     {
                         var buf = new byte[1 << 20];

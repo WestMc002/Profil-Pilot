@@ -33,6 +33,10 @@ namespace ProfilPilot
         public string Problem;   // Kurzmeldung, warum nicht installiert wird (z. B. „Nicht signiert.“), sonst null
         public string ProblemDetail; // ausführlicher Text dazu (für „Details“)
         public string Notes;     // Abschnitt "Änderungen" als Klartext (Tooltip der Hinweisleiste)
+        public string NotesEn;   // Abschnitt "Changes" (englische Release-Notizen), leer bei älteren Releases
+
+        /// <summary>Release-Notizen in der eingestellten Sprache (Englisch nur, wenn vorhanden).</summary>
+        public string NotesShown { get { return Texte.IsGerman || string.IsNullOrEmpty(NotesEn) ? Notes : NotesEn; } }
     }
 
     /// <summary>
@@ -81,17 +85,17 @@ namespace ProfilPilot
                 if (http != null && http.StatusCode == HttpStatusCode.NotFound)
                 {
                     // /releases/latest kennt nur fertige Versionen – kein Fehler
-                    var pre = new Exception("Nur Vorabversionen");
+                    var pre = new Exception(Texte.Get(TextId.OnlyPrereleases));
                     pre.Data["Prerelease"] = true;
                     throw pre;
                 }
                 string detail = ex.Message;
                 if (ex.InnerException != null && ex.InnerException.Message != ex.Message) detail += "\r\n" + ex.InnerException.Message;
-                if (http != null && (int)http.StatusCode == 403) throw Fail("Zu viele Anfragen.", detail);
+                if (http != null && (int)http.StatusCode == 403) throw Fail(Texte.Get(TextId.TooManyRequests), detail);
                 if (ex.Status == WebExceptionStatus.NameResolutionFailure || ex.Status == WebExceptionStatus.ProxyNameResolutionFailure
-                    || ex.Status == WebExceptionStatus.ConnectFailure) throw Fail("Keine Verbindung.", detail);
-                if (ex.Status == WebExceptionStatus.Timeout) throw Fail("Keine Antwort.", detail);
-                throw Fail("Nicht erreichbar.", detail);
+                    || ex.Status == WebExceptionStatus.ConnectFailure) throw Fail(Texte.Get(TextId.NoConnection), detail);
+                if (ex.Status == WebExceptionStatus.Timeout) throw Fail(Texte.Get(TextId.NoResponse), detail);
+                throw Fail(Texte.Get(TextId.NotReachable), detail);
             }
             catch (IOException ex)
             {
@@ -103,7 +107,7 @@ namespace ProfilPilot
             catch { obj = null; }
             string tag = obj != null && obj.ContainsKey("tag_name") ? obj["tag_name"] as string : null;
             string version = (tag ?? "").TrimStart('v', 'V').Trim();
-            if (Parse(version) == null) throw Fail("Antwort unlesbar.", null); // ohne „Details“
+            if (Parse(version) == null) throw Fail(Texte.Get(TextId.UnreadableResponse), null); // ohne „Details“
 
             var info = new UpdateInfo { Version = version, Url = ReleasesPage };
             string url = obj.ContainsKey("html_url") ? obj["html_url"] as string : null;
@@ -132,11 +136,13 @@ namespace ProfilPilot
                     }
                     else if (string.Equals(name, wantedManifest, StringComparison.Ordinal)) manifestUrl = dl;
                 }
-            info.Notes = ExtractNotes(obj.ContainsKey("body") ? obj["body"] as string : null);
+            string body = obj.ContainsKey("body") ? obj["body"] as string : null;
+            info.Notes = ExtractNotes(body, "Änderungen");
+            info.NotesEn = ExtractNotes(body, "Changes");
             if (zipUrl == null) return info; // kein passendes ZIP: nur die Release-Seite
             if (manifestUrl == null)
             {
-                info.Problem = "Nicht signiert.";
+                info.Problem = Texte.Get(TextId.Unsigned);
                 info.ProblemDetail = "Im Release fehlt die Signatur (" + wantedManifest + "). Profil Pilot installiert nur signierte Updates.";
                 return info;
             }
@@ -144,7 +150,7 @@ namespace ProfilPilot
             try { manifest = DownloadSmall(manifestUrl, 8192); }
             catch (Exception ex)
             {
-                info.Problem = "Signatur nicht lesbar.";
+                info.Problem = Texte.Get(TextId.UnreadableSignature);
                 info.ProblemDetail = "Die Signatur konnte nicht geladen werden: " + ex.Message;
                 return info;
             }
@@ -200,7 +206,7 @@ namespace ProfilPilot
         {
             sha = null;
             detail = null;
-            const string Invalid = "Signatur ungültig.";
+            string Invalid = Texte.Get(TextId.InvalidSignature);
             byte[] marker = Encoding.ASCII.GetBytes("\nSignatur=");
             int at = IndexOf(data, marker);
             if (at < 0) { detail = "Im Manifest fehlt die Zeile „Signatur=“."; return Invalid; }
@@ -292,7 +298,7 @@ namespace ProfilPilot
                 while ((n = stream.Read(buffer, 0, buffer.Length)) > 0)
                 {
                     ms.Write(buffer, 0, n);
-                    if (ms.Length > max) throw new Exception("Antwort zu groß.");
+                    if (ms.Length > max) throw new Exception(Texte.Get(TextId.ResponseTooLarge));
                 }
                 return ms.ToArray();
             }
@@ -310,7 +316,7 @@ namespace ProfilPilot
             {
                 using (var response = (HttpWebResponse)request.GetResponse())
                 {
-                    if (response.ContentLength > max) throw new Exception("Das Update ist größer als erwartet.");
+                    if (response.ContentLength > max) throw new Exception(Texte.Get(TextId.UpdateLargerThanExpected));
                     long expected = response.ContentLength > 0 ? response.ContentLength : max;
                     using (var stream = response.GetResponseStream())
                     using (var fs = new FileStream(file, FileMode.CreateNew, FileAccess.Write))
@@ -321,7 +327,7 @@ namespace ProfilPilot
                         while ((n = stream.Read(buffer, 0, buffer.Length)) > 0)
                         {
                             total += n;
-                            if (total > max) throw new Exception("Das Update ist größer als erwartet.");
+                            if (total > max) throw new Exception(Texte.Get(TextId.UpdateLargerThanExpected));
                             fs.Write(buffer, 0, n);
                             int percent = (int)Math.Min(100, total * 100 / Math.Max(1, expected));
                             if (progress != null && percent != last) { last = percent; progress(percent); }
@@ -352,7 +358,7 @@ namespace ProfilPilot
                 while ((n = stream.Read(buffer, 0, buffer.Length)) > 0)
                 {
                     ms.Write(buffer, 0, n);
-                    if (ms.Length > max) throw new Exception("Die Datei ist zu groß.");
+                    if (ms.Length > max) throw new Exception(Texte.Get(TextId.FileTooLargeUpdate));
                 }
                 return ms.ToArray();
             }
@@ -367,7 +373,7 @@ namespace ProfilPilot
         /// <summary>Ein früheres Update wurde nicht abgeschlossen – „Jetzt aktualisieren“ bietet dann die Wiederherstellung an.</summary>
         public static bool RepairPending { get { return InstallBlocker() == PendingText; } }
 
-        private const string NoZip = "Im Release ist keine passende ZIP-Datei.";
+        private static string NoZip { get { return Texte.Get(TextId.NoMatchingZip); } }
 
         /// <summary>
         /// Warum nicht installiert wird (null = kann installiert werden):
@@ -380,7 +386,7 @@ namespace ProfilPilot
         public static string InstallBlocker()
         {
             if (InProjectFolder)
-                return "Im Projektordner (mit Erstellen.bat) wird nicht automatisch aktualisiert – dort entsteht die EXE beim Erstellen.";
+                return Texte.Get(TextId.ProjectFolderUpdate);
             // mit Administratorrechten nur aktualisieren, wenn es auf diesem System keine normalen Rechte gibt (dann über
             // den geschützten Arbeitsordner unter ProgramData); sonst mit normalen Rechten neu starten (RestartUnelevated)
             if (IsElevated && !AlwaysElevated) return ShellIsOtherUser ? OtherUserText : ElevatedText;
@@ -388,10 +394,10 @@ namespace ProfilPilot
             return null;
         }
 
-        public const string ElevatedText = "Profil Pilot läuft gerade mit Administratorrechten. Bitte Profil Pilot normal starten und dann aktualisieren.";
+        public static string ElevatedText { get { return Texte.Get(TextId.ElevatedText); } }
         // Die Windows-Oberfläche gehört einem anderen Benutzerkonto (z. B. „Als anderer Benutzer ausführen“): kein Neustart in
         // deren Konto (Befund P2 aus Fensterpositionen wiederherstellen 2.73, Referenz 2.74: ShellIsOtherUser)
-        public const string OtherUserText = "Profil Pilot läuft mit Administratorrechten unter einem anderen Benutzerkonto als die Windows-Oberfläche. Bitte Profil Pilot in diesem Benutzerkonto normal starten (nicht „Als Administrator“) und dann aktualisieren.";
+        public static string OtherUserText { get { return Texte.Get(TextId.OtherUserText); } }
 
         // ------------------------------------------------------------------ Update aus einer Instanz mit Administratorrechten
         // Globale Vorgabe vom 27.11.2026, Referenz: Dock Pilot ab 1.82 (UpdateCheck.cs: RestartUnelevated,
@@ -690,7 +696,8 @@ namespace ProfilPilot
         }
 
         /// <summary>Diese Dateien übernimmt das Update aus dem ZIP – sonst nichts.</summary>
-        private const string ExeName = "Profil Pilot.exe", ManualName = "Liesmich.txt";
+        // Anleitung deutsch und englisch (Readme.txt ab der zweisprachigen Version 1.26; fehlt sie im ZIP, bleibt alles wie bisher)
+        private const string ExeName = "Profil Pilot.exe", ManualName = "Liesmich.txt", ManualEnName = "Readme.txt";
 
         // Ergebnis ohne Versuchskennung: gemeinsame Datei (Profil Pilot übergibt die Kennung von Anfang an; nur als
         // Rückfall vorhanden). Je Installationsziel und Versuch eine eigene Datei;
@@ -749,7 +756,7 @@ namespace ProfilPilot
         }
 
         private static int _busy;
-        private const string Running = "Ein Update läuft bereits.";
+        private static string Running { get { return Texte.Get(TextId.UpdateAlreadyRunning); } }
 
         /// <summary>
         /// Prüfung unmittelbar vor dem Start des Update-Skripts (läuft im Hintergrund-Thread): null = nichts läuft,
@@ -817,20 +824,20 @@ namespace ProfilPilot
             long limit = MaxZip;
             if (release.ZipSize > 0)
             {
-                if (release.ZipSize > MaxZip) throw new Exception("Das Update ist ungewöhnlich groß und wird nicht geladen.");
+                if (release.ZipSize > MaxZip) throw new Exception(Texte.Get(TextId.TooLargeToDownload));
                 limit = release.ZipSize;
             }
             DownloadLimited(release.ZipUrl, zip, limit, progress);
             if (release.ZipSize > 0 && new FileInfo(zip).Length != release.ZipSize)
             {
                 try { File.Delete(zip); } catch { }
-                throw new Exception("Download unvollständig.");
+                throw new Exception(Texte.Get(TextId.IncompleteDownload));
             }
             string hash = Sha256Of(zip);
             if (!string.Equals(hash, release.Sha256, StringComparison.OrdinalIgnoreCase))
             {
                 try { File.Delete(zip); } catch { }
-                Exception bad = new Exception("Download beschädigt.");
+                Exception bad = new Exception(Texte.Get(TextId.DamagedDownload));
                 bad.Data["Detail"] = "Die Prüfsumme (SHA-256) der heruntergeladenen Datei stimmt nicht mit dem signierten Manifest überein.\n" +
                                      "Erwartet: " + release.Sha256 + "\nErhalten: " + hash;
                 throw bad;
@@ -872,6 +879,7 @@ namespace ProfilPilot
             Var(vars, "Work", work);
             Var(vars, "ExeName", ExeName);
             Var(vars, "ManualName", ManualName);
+            Var(vars, "ManualEnName", ManualEnName);
             vars.Append("$Elevated = $").Append(elevated ? "true" : "false").Append("\n");
             vars.Append("$Tray = $").Append(tray ? "true" : "false").Append("\n");
             // Skript als Datei im Arbeitsordner, auf der Befehlszeile nur Lader, Werte und SHA-256 des Skripts:
@@ -890,7 +898,7 @@ namespace ProfilPilot
             string still = check != null ? check() : null;
             if (still != null)
             {
-                var later = new Exception("Update verschoben: " + still);
+                var later = new Exception(Texte.Get(TextId.UpdatePostponed, still));
                 later.Data["Verschoben"] = true;
                 throw later;
             }
@@ -917,7 +925,8 @@ namespace ProfilPilot
             string startFile = StartFileFor(attemptId), readyFile = ReadyFileFor(attemptId);
             string releaseFile = ReleaseFileFor(attemptId), ackFile = AckFileFor(attemptId);
             foreach (string f in new string[] { startFile, readyFile, releaseFile, ackFile }) try { File.Delete(f); } catch { }
-            string failed = what + " nicht gestartet: Der Neustart konnte nicht vorbereitet werden. Es wurde nichts verändert.";
+            string whatUi = what == "Update" ? Texte.Get(TextId.UpdateWord) : Texte.Get(TextId.RestoreWord);
+            string failed = Texte.Get(TextId.NotStartedPrep, whatUi);
             Process helper = StartRestartHelper(pid, attempt, exe, work, attemptId, startFile, readyFile, ackFile, helperLog, tray);
             DateTime until = DateTime.UtcNow.AddSeconds(20);
             while (!File.Exists(readyFile))
@@ -937,7 +946,7 @@ namespace ProfilPilot
             catch (System.ComponentModel.Win32Exception ex)
             {
                 WriteStartFile(startFile, "ABBRUCH");
-                if (ex.NativeErrorCode == 1223) throw new Exception(what + " abgebrochen (Administratorrechte nicht erteilt).");
+                if (ex.NativeErrorCode == 1223) throw new Exception(Texte.Get(TextId.CancelledNoAdmin, whatUi));
                 throw;
             }
             catch { WriteStartFile(startFile, "ABBRUCH"); throw; }
@@ -1027,7 +1036,7 @@ namespace ProfilPilot
         private const string PendingMarker = "Wiederherstellung-offen";
 
         /// <summary>Kurzmeldung für Anwender: Ein Update wurde nicht abgeschlossen (Technisches steht im Fehlerprotokoll).</summary>
-        public const string PendingText = "Das letzte Update wurde nicht abgeschlossen.";
+        public static string PendingText { get { return Texte.Get(TextId.PendingText); } }
 
         /// <summary>
         /// Arbeitsordner eines nicht abgeschlossenen Updates für dieses Installationsziel (null = keiner). Nur lesend:
@@ -1151,7 +1160,9 @@ namespace ProfilPilot
             entries = null;
             string exe = Application.ExecutablePath;
             string manual = Path.Combine(Path.GetDirectoryName(exe), ManualName);
-            Func<string, bool> allowed = d => string.Equals(d, exe, StringComparison.OrdinalIgnoreCase) || string.Equals(d, manual, StringComparison.OrdinalIgnoreCase);
+            string manualEn = Path.Combine(Path.GetDirectoryName(exe), ManualEnName);
+            Func<string, bool> allowed = d => string.Equals(d, exe, StringComparison.OrdinalIgnoreCase) || string.Equals(d, manual, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(d, manualEn, StringComparison.OrdinalIgnoreCase);
             MarkerKind kind = ReadMarker(dir);
             if (kind == MarkerKind.Unknown) return false;
             string journal = Path.Combine(dir, "Wiederherstellung.txt");
@@ -1302,9 +1313,7 @@ namespace ProfilPilot
             catch { return false; }
         }
 
-        public const string ReinstallText = PendingText + " Es stammt von einer älteren Version, deren Sicherungen keine Prüfsumme haben. " +
-            "Mit Administratorrechten setzt Profil Pilot sie deshalb nicht automatisch zurück.\n\n" +
-            "Bitte die aktuelle Version von der Download-Seite laden und neu installieren.";
+        public static string ReinstallText { get { return Texte.Get(TextId.ReinstallText); } }
 
         public static bool OfferRepair(IWin32Window owner, bool tray)
         {
@@ -1315,13 +1324,13 @@ namespace ProfilPilot
             if (IsElevated && !AlwaysElevated)
             {
                 MessageBox.Show(owner, ShellIsOtherUser ? OtherUserText : ElevatedText,
-                    "Update", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    Texte.Get(TextId.UpdateTitle), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return false;
             }
             // erst unter der Sperre aufräumen, was nichts verändert hat; ist sie belegt, läuft gerade ein Update
             if (!WithTargetLock(CleanupLocked))
             {
-                MessageBox.Show(owner, Running, "Update", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(owner, Running, Texte.Get(TextId.UpdateTitle), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return false;
             }
             string dir = PendingRestore();
@@ -1330,37 +1339,37 @@ namespace ProfilPilot
             if (IsProtectedDir(dir) && LegacyWithoutHash(dir))
             {
                 ErrorLog.Add("Profil Pilot", "Altes Journal ohne Prüfsummen im geschützten Arbeitsordner, keine Wiederherstellung: " + dir);
-                if (MessageBox.Show(owner, ReinstallText + "\n\nDownload-Seite jetzt öffnen?", "Update", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                if (MessageBox.Show(owner, Texte.Get(TextId.OpenDownloadPage, ReinstallText), Texte.Get(TextId.UpdateTitle), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
                     Ui.Open(ReleasesPage);
                 return false;
             }
             if (MessageBox.Show(owner,
-                PendingText + "\n\nProfil Pilot stellt jetzt die vorherige Version wieder her und startet danach neu.\n\nJetzt wiederherstellen?",
-                "Update", MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return false;
+                Texte.Get(TextId.RestoreQuestion),
+                Texte.Get(TextId.UpdateTitle), MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return false;
             try { Repair(dir, tray); return true; }
             catch (Exception ex)
             {
                 ErrorLog.Add("Profil Pilot", "Wiederherstellung nicht gestartet: " + ex.Message);
-                MessageBox.Show(owner, ex.Message, "Update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(owner, ex.Message, Texte.Get(TextId.UpdateTitle), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
         }
 
         private static void Repair(string dir, bool tray)
         {
-            if (InProjectFolder) throw new Exception("Im Projektordner wird nichts zurückgesetzt.");
+            if (InProjectFolder) throw new Exception(Texte.Get(TextId.ProjectFolderRestore));
             bool protectedDir = IsProtectedDir(dir);
             if (IsElevated && !(AlwaysElevated && protectedDir))
                 throw new Exception(AlwaysElevated
-                    ? "Die vorherige Version lässt sich nicht automatisch wiederherstellen. Bitte Profil Pilot neu herunterladen."
-                    : "Profil Pilot läuft gerade mit Administratorrechten.");
+                    ? Texte.Get(TextId.CannotRestore)
+                    : Texte.Get(TextId.RunningAsAdministrator));
             if (protectedDir && LegacyWithoutHash(dir)) throw new Exception(ReinstallText);
             string exe = Application.ExecutablePath;
             bool writable = CanWrite(Path.GetDirectoryName(exe));
             // Sicherungen aus dem Temp-Ordner nie mit Administratorrechten zurückkopieren (jedes Programm des Benutzers
             // könnte sie verändert haben); dort hat das Update ohne Adminrechte gearbeitet, also reichen sie auch jetzt.
             if (!protectedDir && !writable)
-                throw new Exception("Die vorherige Version lässt sich nicht automatisch wiederherstellen. Bitte Profil Pilot neu herunterladen.");
+                throw new Exception(Texte.Get(TextId.CannotRestore));
             bool elevated = protectedDir;
             string attemptId = Guid.NewGuid().ToString("N");
             int pid = Process.GetCurrentProcess().Id;
@@ -1376,6 +1385,7 @@ namespace ProfilPilot
             Var(vars, "Work", dir);
             Var(vars, "Exe", exe);
             Var(vars, "ManualName", ManualName);
+            Var(vars, "ManualEnName", ManualEnName);
             Var(vars, "LockName", LockName);
             Var(vars, "TargetId", TargetId);
             Var(vars, "Log", LogFor(attemptId));
@@ -1445,10 +1455,10 @@ namespace ProfilPilot
             string system = Environment.GetFolderPath(Environment.SpecialFolder.System);
             string ps = Path.Combine(system, @"WindowsPowerShell\v1.0\powershell.exe");
             // nur der feste Systempfad, kein Suchen über PATH oder den aktuellen Ordner
-            if (!File.Exists(ps)) throw new Exception("Windows PowerShell wurde nicht gefunden.");
+            if (!File.Exists(ps)) throw new Exception(Texte.Get(TextId.NoWindowsPowerShell));
             string arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand " +
                                Convert.ToBase64String(Encoding.Unicode.GetBytes(Compact(script)));
-            if (arguments.Length > 32000) throw new Exception("Das Update-Skript ist zu lang.");
+            if (arguments.Length > 32000) throw new Exception(Texte.Get(TextId.UpdateScriptTooLong));
             ProcessStartInfo start = new ProcessStartInfo(ps, arguments);
             start.UseShellExecute = true;
             start.WindowStyle = ProcessWindowStyle.Hidden;
@@ -1478,7 +1488,7 @@ namespace ProfilPilot
                 sb.Append(c);
                 // PowerShell nimmt auch typografische einfache Anführungszeichen als Begrenzer: verdoppeln
                 if (c == '\'' || c == '\u2018' || c == '\u2019' || c == '\u201A' || c == '\u201B') sb.Append(c);
-                if (c == '\n' || c == '\r') throw new Exception("Ungültiger Pfad für das Update.");
+                if (c == '\n' || c == '\r') throw new Exception(Texte.Get(TextId.InvalidUpdatePath));
             }
             sb.Append("'\n");
         }
@@ -1851,6 +1861,8 @@ try {
   $pairs = @(,@($exeEntry, $Exe, 33554432))
   $manualEntry = Find-Entry $ManualName 1048576
   if ($manualEntry) { $pairs += ,@($manualEntry, (Join-Path $target $ManualName), 1048576) }
+  $manualEnEntry = Find-Entry $ManualEnName 1048576
+  if ($manualEnEntry) { $pairs += ,@($manualEnEntry, (Join-Path $target $ManualEnName), 1048576) }
   # unter der Sperre erneut nach offenen Wiederherstellungen fuer dieses Ziel suchen (ein anderer Versuch kann seit
   # der Vorpruefung im Programm abgebrochen sein); Treffer oder fehlgeschlagene Pruefung = nichts austauschen
   $open = $null
@@ -2170,7 +2182,7 @@ try {
       throw
     }
   }
-  $allowed = @($Exe, (Join-Path $target $ManualName))
+  $allowed = @($Exe, (Join-Path $target $ManualName), (Join-Path $target $ManualEnName))
   $journal = Join-Path $Work 'Wiederherstellung.txt'
   # Journal vollstaendig und streng pruefen, bevor irgendetwas zurueckgesetzt wird (dieselben Regeln wie im Programm,
   # ReadMarker/ReadJournal). Passt etwas nicht: Stand ungeklaert, Merker bleibt, kein Neustart (OFFEN).
@@ -2491,8 +2503,8 @@ if ($Tray) { Start-Program $true }
 else { Start-Program $false }
 ";
 
-        /// <summary>Aus dem Release-Text nur den Abschnitt "## Änderungen", Punkte als "•", ohne Markdown.</summary>
-        internal static string ExtractNotes(string body)
+        /// <summary>Aus dem Release-Text nur den Abschnitt "## Änderungen" bzw. "## Changes", Punkte als "•", ohne Markdown.</summary>
+        internal static string ExtractNotes(string body, string heading)
         {
             if (string.IsNullOrEmpty(body)) return "";
             var lines = body.Replace("\r\n", "\n").Split('\n');
@@ -2504,7 +2516,7 @@ else { Start-Program $false }
                 if (l.StartsWith("#"))
                 {
                     if (inside) break;
-                    inside = l.TrimStart('#').Trim().StartsWith("Änderungen", StringComparison.OrdinalIgnoreCase);
+                    inside = l.TrimStart('#').Trim().StartsWith(heading, StringComparison.OrdinalIgnoreCase);
                     continue;
                 }
                 if (!inside || l.Length == 0) continue;
@@ -2536,10 +2548,10 @@ else { Start-Program $false }
         public static UpdateStatus FromError(Exception ex)
         {
             if (ex.Data.Contains("Prerelease"))
-                return new UpdateStatus(UpdateKind.Unknown, "Nur Vorabversionen", "Noch keine fertige Version.");
+                return new UpdateStatus(UpdateKind.Unknown, Texte.Get(TextId.OnlyPrereleases), Texte.Get(TextId.NoFinishedVersion));
             if (ex.Data.Contains("Detail"))
-                return new UpdateStatus(UpdateKind.Failed, "Prüfung nicht möglich", ex.Message) { More = ex.Data["Detail"] as string ?? "" };
-            return new UpdateStatus(UpdateKind.Failed, "Prüfung nicht möglich", "") { More = ex.Message };
+                return new UpdateStatus(UpdateKind.Failed, Texte.Get(TextId.CheckNotPossible), ex.Message) { More = ex.Data["Detail"] as string ?? "" };
+            return new UpdateStatus(UpdateKind.Failed, Texte.Get(TextId.CheckNotPossible), "") { More = ex.Message };
         }
     }
 
@@ -2716,9 +2728,9 @@ else { Start-Program $false }
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             BackColor = Ui.Back;
             Font = new Font("Segoe UI Semibold", 9.5f);
-            Install = new ModernButton("Jetzt aktualisieren", MenuHelper.Download, true, k) { Margin = Padding.Empty };
-            Page = new ModernButton("Release-Seite", MenuHelper.Link, false, k) { Margin = Padding.Empty };
-            Later = new ModernButton("Später", '\0', false, k) { Margin = Padding.Empty };
+            Install = new ModernButton(Texte.Get(TextId.UpdateNow), MenuHelper.Download, true, k) { Margin = Padding.Empty };
+            Page = new ModernButton(Texte.Get(TextId.ReleasePage), MenuHelper.Link, false, k) { Margin = Padding.Empty };
+            Later = new ModernButton(Texte.Get(TextId.Later), '\0', false, k) { Margin = Padding.Empty };
             foreach (var b in new[] { Install, Page, Later })
             {
                 b.HeightUnits = 32;
@@ -2775,7 +2787,7 @@ else { Start-Program $false }
             if (dash > 0 && TextRenderer.MeasureText(text, Font, Size.Empty, one).Width > room)
             {
                 // wenig Platz: zweizeilig – oben fett „Neue Version x“, darunter grau „Installiert ist y“ (globale Vorgabe)
-                string top = text.Substring(0, dash).Replace(" verfügbar", "");
+                string top = text.Substring(0, dash).Replace(Texte.Get(TextId.AvailableWord), "");
                 string rest = text.Substring(dash + 3).TrimEnd('.');
                 if (rest.Length > 0) rest = char.ToUpper(rest[0]) + rest.Substring(1);
                 using (var small = new Font("Segoe UI", 9f))

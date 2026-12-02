@@ -26,15 +26,15 @@ namespace ProfilPilot
         public static void Backup(List<Item> items, string targetRoot, Job job, CopyFilter filter)
         {
             job.Phase = "Vorbereiten";
-            job.Log("Profil Pilot " + AppInfo.Version + " – Sichern");
+            job.Log(Texte.Both(TextId.LogBackupHeader, AppInfo.Version));
             if (Usmt.IsElevated)
             {
                 // der Kopiermodus läuft nur ohne Administratorrechte (Pfade und Programme aus dem Benutzerprofil)
-                job.Error("Profil Pilot läuft gerade mit Administratorrechten. Bitte normal starten und dann sichern.");
+                job.Error(Texte.Both(TextId.BackupElevated));
                 return;
             }
-            job.Log("Benutzer: " + CurrentUser.Name + " auf " + Environment.MachineName);
-            if (filter != null && !filter.IsEmpty) job.Log("Ausgeschlossen werden: " + filter.Describe());
+            job.Log(Texte.Both(TextId.LogUserOn, CurrentUser.Name, Environment.MachineName));
+            if (filter != null && !filter.IsEmpty) job.Log(Texte.Both(TextId.LogExcluding, filter.Describe()));
             var personal = items.Where(i => i.Kind == ItemKind.Folder && !i.Extra && !string.IsNullOrEmpty(i.Source)).Select(i => i.Source).ToList();
             long total = 0;
             int files = 0;
@@ -53,7 +53,7 @@ namespace ProfilPilot
             for (int n = 2; Directory.Exists(LongPath.L(folder)); n++) folder = Path.Combine(targetRoot, baseName + " (" + n + ")");
             Directory.CreateDirectory(LongPath.L(folder));
             job.Folder = folder;
-            job.Log("Ziel: " + folder);
+            job.Log(Texte.Both(TextId.LogTarget, folder));
 
             var m = new Manifest
             {
@@ -69,7 +69,7 @@ namespace ProfilPilot
                 {
                     job.Token.ThrowIfCancellationRequested();
                     job.Phase = it.Name;
-                    job.Log("— " + it.Name + " —");
+                    job.Log(Texte.Both(TextId.ItemSection, it.Label));
                     RunItem(it, job, () => BackupItem(it, folder, copier, m, job));
                 }
             }
@@ -91,12 +91,12 @@ namespace ProfilPilot
             try { work(); }
             catch (OperationCanceledException)
             {
-                job.Entry(it.Name, "Fehler", "abgebrochen");
+                job.Entry(it.Name, "Fehler", Texte.Get(TextId.Cancelled));
                 throw;
             }
             catch (Exception ex)
             {
-                job.Error(it.Name + ": " + ex.Message);
+                job.Error(Texte.Both(TextId.ItemError, it.Label, Texte.Of(ex)));
             }
             string status = job.Errors > e0 ? "Fehler" : job.Warnings > w0 ? "Hinweis" : job.Skipped ? "übersprungen" : "OK";
             job.Entry(it.Name, status, job.Note ?? "");
@@ -115,36 +115,35 @@ namespace ProfilPilot
             switch (it.Kind)
             {
                 case ItemKind.Folder:
-                    if (!it.Exists) { job.Log("Nicht vorhanden – übersprungen."); job.Skipped = true; job.Note = "nicht vorhanden"; return; }
-                    if (it.Extra) job.Log("Ordner: " + it.Source);
-                    foreach (string nested in it.Nested) job.Log("Ohne " + nested + " (eigener Eintrag)");
+                    if (!it.Exists) { job.Log(Texte.Both(TextId.NotPresentSkipped)); job.Skipped = true; job.Note = Texte.Get(TextId.NotPresent); return; }
+                    if (it.Extra) job.Log(Texte.Both(TextId.LogFolder, it.Source));
+                    foreach (string nested in it.Nested) job.Log(Texte.Both(TextId.LogWithout, nested));
                     copier.CopyTree(it.Source, store, it.Nested, r);
                     m.Set(it.Id, r.Copied + r.Same, r.Bytes);
                     if (it.Extra) m.Extras[it.Id] = new ExtraInfo { Path = it.Source, Folder = Path.GetFileName(it.Store), Relative = it.ProfileRelative ?? "" };
-                    job.Note = Summary(r);
-                    job.Log(job.Note);
+                    LogSummary(job, r);
                     return;
 
                 case ItemKind.Pst:
                     {
-                        if (it.PstFiles.Count == 0) { job.Log("Keine .pst-Dateien außerhalb der persönlichen Ordner."); job.Skipped = true; job.Note = "keine gefunden"; return; }
+                        if (it.PstFiles.Count == 0) { job.Log(Texte.Both(TextId.NoPstOutside)); job.Skipped = true; job.Note = Texte.Get(TextId.NoneFound); return; }
                         foreach (string f in it.PstFiles)
                         {
                             string rel = RelativeTo(f, CurrentUser.Profile);
-                            if (rel == null) { job.Warn(".pst-Datei außerhalb des Profils nicht gesichert: " + f); continue; }
+                            if (rel == null) { job.Warn(Texte.Both(TextId.PstOutsideProfile, f)); continue; }
                             string dst = Path.Combine(store, rel);
                             Directory.CreateDirectory(LongPath.L(Path.GetDirectoryName(dst)));
                             if (copier.CopyFile(new FileInfo(LongPath.L(f)), f, dst, r)) job.Log(f);
                         }
                         m.Set(it.Id, r.Copied + r.Same, r.Bytes);
-                        job.Note = Paths.Count(r.Copied + r.Same, "Datei", "Dateien") + " (" + Paths.Size(r.Bytes) + ")";
+                        job.Note = Texte.Get(TextId.CountWithSize, Paths.Count(r.Copied + r.Same, TextId.File, TextId.Files), Paths.Size(r.Bytes));
                         return;
                     }
 
                 case ItemKind.Autocomplete:
                     {
                         string f = Catalog.AutocompleteFile(it.Source);
-                        if (f == null) { job.Log("Nicht vorhanden – übersprungen."); job.Skipped = true; job.Note = "nicht vorhanden"; return; }
+                        if (f == null) { job.Log(Texte.Both(TextId.NotPresentSkipped)); job.Skipped = true; job.Note = Texte.Get(TextId.NotPresent); return; }
                         Directory.CreateDirectory(LongPath.L(store));
                         if (copier.CopyFile(new FileInfo(LongPath.L(f)), f, Path.Combine(store, "Stream_Autocomplete.dat"), r))
                         {
@@ -167,7 +166,7 @@ namespace ProfilPilot
                             Directory.CreateDirectory(LongPath.L(store));
                             if (copier.CopyFile(fi, src, Path.Combine(store, name), r)) n++;
                         }
-                        if (n == 0) { job.Log("Nicht vorhanden – übersprungen."); job.Skipped = true; job.Note = "nicht vorhanden"; return; }
+                        if (n == 0) { job.Log(Texte.Both(TextId.NotPresentSkipped)); job.Skipped = true; job.Note = Texte.Get(TextId.NotPresent); return; }
                         WriteSet(store, it.FileNames, present, job);
                         m.Set(it.Id, n, r.Bytes);
                         job.Note = Paths.Size(r.Bytes);
@@ -177,7 +176,7 @@ namespace ProfilPilot
                 case ItemKind.Chromium:
                     {
                         var profiles = Browsers.ChromiumProfiles(it.Source);
-                        if (profiles.Count == 0) { job.Log("Keine Lesezeichen gefunden."); job.Skipped = true; job.Note = "keine Lesezeichen"; return; }
+                        if (profiles.Count == 0) { job.Log(Texte.Both(TextId.NoBookmarksFound)); job.Skipped = true; job.Note = Texte.Get(TextId.NoBookmarks); return; }
                         int total = 0;
                         foreach (string p in profiles)
                         {
@@ -192,20 +191,20 @@ namespace ProfilPilot
                             {
                                 int count = Bookmarks.ToHtml(dst, html);
                                 total += count;
-                                job.Log("Profil „" + name + "“: " + Paths.Count(count, "Lesezeichen", "Lesezeichen") + ", zusätzlich als " + Path.GetFileName(html));
+                                job.Log(Texte.Both(TextId.ProfileBookmarks, name, Paths.Count(count, TextId.Bookmark, TextId.Bookmarks), Path.GetFileName(html)));
                             }
-                            catch (Exception ex) { job.Warn("Profil „" + name + "“: HTML-Datei nicht erstellt – " + ex.Message); }
+                            catch (Exception ex) { job.Warn(Texte.Both(TextId.ProfileHtmlFailed, name, Texte.Of(ex))); }
                         }
                         m.Set(it.Id, total, r.Bytes);
-                        job.Note = Paths.Count(total, "Lesezeichen", "Lesezeichen") + ", zusätzlich als HTML-Datei";
+                        job.Note = Texte.Get(TextId.BookmarksAlsoHtml, Paths.Count(total, TextId.Bookmark, TextId.Bookmarks));
                         return;
                     }
 
                 case ItemKind.Firefox:
                     {
-                        if (Browsers.Running(it.Process)) job.Warn("Firefox lief während der Sicherung – die neuesten Lesezeichen fehlen eventuell.");
+                        if (Browsers.Running(it.Process)) job.Warn(Texte.Both(TextId.FirefoxRunningBackup));
                         var profiles = Browsers.FirefoxProfiles(it.Source);
-                        if (profiles.Count == 0) { job.Log("Keine Lesezeichen gefunden."); job.Skipped = true; job.Note = "keine Lesezeichen"; return; }
+                        if (profiles.Count == 0) { job.Log(Texte.Both(TextId.NoBookmarksFound)); job.Skipped = true; job.Note = Texte.Get(TextId.NoBookmarks); return; }
                         string def = Browsers.FirefoxDefault(it.Source);
                         foreach (string p in profiles)
                         {
@@ -221,12 +220,12 @@ namespace ProfilPilot
                                 copier.CopyFile(fi, src, Path.Combine(dir, f), r);
                             }
                             WriteSet(dir, Browsers.FirefoxFiles, present, job);
-                            job.Log("Profil „" + Path.GetFileName(p) + "“ gesichert" + (Paths.Same(p, def) ? " (Standardprofil)" : ""));
+                            job.Log(Paths.Same(p, def) ? Texte.Both(TextId.ProfileSavedDefault, Path.GetFileName(p)) : Texte.Both(TextId.ProfileSaved, Path.GetFileName(p)));
                         }
                         if (def != null) m.FirefoxDefault = Path.GetFileName(def);
                         else if (profiles.Count == 1) m.FirefoxDefault = Path.GetFileName(profiles[0]);
                         m.Set(it.Id, profiles.Count, r.Bytes);
-                        job.Note = Paths.Count(profiles.Count, "Profil", "Profile") + " (" + Paths.Size(r.Bytes) + ")";
+                        job.Note = Texte.Get(TextId.CountWithSize, Paths.Count(profiles.Count, TextId.ProfileOne, TextId.ProfileMany), Paths.Size(r.Bytes));
                         return;
                     }
 
@@ -235,10 +234,10 @@ namespace ProfilPilot
                         var list = NetDrives.Read();
                         WriteText(store, NetDrives.Write(list));
                         foreach (var x in list) job.Log(x.Key + " " + x.Value);
-                        if (list.Count == 0) job.Log("Keine Netzlaufwerke verbunden.");
+                        if (list.Count == 0) job.Log(Texte.Both(TextId.NoNetDrives));
                         job.AddFiles(list.Count);
                         m.Set(it.Id, list.Count, 0);
-                        job.Note = list.Count == 0 ? "keine" : string.Join(", ", list.Select(x => x.Key + " " + x.Value));
+                        job.Note = list.Count == 0 ? Texte.Get(TextId.None) : string.Join(", ", list.Select(x => x.Key + " " + x.Value));
                         return;
                     }
 
@@ -248,18 +247,18 @@ namespace ProfilPilot
                         var list = Printers.Read(out def);
                         WriteText(store, Printers.Write(list, def));
                         foreach (string p in list) job.Log(p);
-                        if (list.Count == 0) job.Log("Keine Netzwerkdrucker verbunden.");
-                        if (def != null) job.Log("Standarddrucker: " + def);
+                        if (list.Count == 0) job.Log(Texte.Both(TextId.NoNetPrinters));
+                        if (def != null) job.Log(Texte.Both(TextId.DefaultPrinter, def));
                         job.AddFiles(list.Count);
                         m.Set(it.Id, list.Count, 0);
-                        job.Note = list.Count == 0 ? "keine" : string.Join(", ", list);
+                        job.Note = list.Count == 0 ? Texte.Get(TextId.None) : string.Join(", ", list);
                         return;
                     }
 
                 case ItemKind.Wallpaper:
                     {
                         string file = Wallpaper.Current();
-                        if (file == null) { job.Log("Kein Hintergrundbild eingestellt."); job.Skipped = true; job.Note = "keins eingestellt"; return; }
+                        if (file == null) { job.Log(Texte.Both(TextId.NoWallpaperSet)); job.Skipped = true; job.Note = Texte.Get(TextId.NoneSet); return; }
                         string ext = Path.GetExtension(file).ToLowerInvariant();
                         if (!Wallpaper.Extensions.Contains(ext)) ext = ".jpg"; // TranscodedWallpaper hat keine Endung, ist aber ein JPEG
                         Directory.CreateDirectory(LongPath.L(store));
@@ -283,16 +282,24 @@ namespace ProfilPilot
             File.WriteAllText(LongPath.L(path), text, new UTF8Encoding(false));
         }
 
-        private static string Summary(CopyResult r)
+        private static Msg Summary(CopyResult r)
         {
-            var parts = new List<string>();
-            parts.Add(Paths.Count(r.Copied, "Datei", "Dateien") + " kopiert (" + Paths.Size(r.Bytes) + ")");
-            if (r.Same > 0) parts.Add(Paths.Count(r.Same, "Datei", "Dateien") + " schon vorhanden");
-            if (r.Skipped > 0) parts.Add(r.Skipped + " übersprungen");
-            if (r.Cloud > 0) parts.Add(r.Cloud + " nur in OneDrive");
-            if (r.Excluded > 0) parts.Add(r.Excluded + " ausgeschlossen");
-            if (r.Failed > 0) parts.Add(r.Failed + " Fehler");
-            return string.Join(", ", parts);
+            var parts = new List<Msg>();
+            parts.Add(Texte.Both(TextId.SumCopied, Paths.Count(r.Copied, TextId.File, TextId.Files), Paths.Size(r.Bytes)));
+            if (r.Same > 0) parts.Add(Texte.Both(TextId.SumSame, Paths.Count(r.Same, TextId.File, TextId.Files)));
+            if (r.Skipped > 0) parts.Add(Texte.Both(TextId.SumSkipped, r.Skipped));
+            if (r.Cloud > 0) parts.Add(Texte.Both(TextId.SumCloud, r.Cloud));
+            if (r.Excluded > 0) parts.Add(Texte.Both(TextId.SumExcluded, r.Excluded));
+            if (r.Failed > 0) parts.Add(Texte.Both(TextId.SumFailed, r.Failed));
+            return Texte.Join(", ", parts);
+        }
+
+        /// <summary>Zusammenfassung ins Protokoll (Deutsch in die Datei) und als Kurztext in den Bericht.</summary>
+        private static void LogSummary(Job job, CopyResult r)
+        {
+            Msg sum = Summary(r);
+            job.Note = sum;
+            job.Log(sum);
         }
 
         // ================================================================== Wiederherstellen
@@ -302,16 +309,17 @@ namespace ProfilPilot
         {
             job.Folder = folder;
             job.Phase = "Vorbereiten";
-            job.Log("Profil Pilot " + AppInfo.Version + " – Wiederherstellen");
+            job.Log(Texte.Both(TextId.LogRestoreHeader, AppInfo.Version));
             if (Usmt.IsElevated)
             {
-                job.Error("Profil Pilot läuft gerade mit Administratorrechten. Bitte normal starten und dann wiederherstellen.");
+                job.Error(Texte.Both(TextId.RestoreElevated));
                 return;
             }
-            job.Log("Sicherung: " + folder);
-            job.Log("Gesichert von " + m.User + " auf " + m.Computer + " am " + m.Date.ToString("dd.MM.yyyy HH:mm"));
-            job.Log("Ziel: " + CurrentUser.Name + " (" + CurrentUser.Profile + ")");
-            if (!m.Complete) job.Warn("Die Sicherung wurde damals abgebrochen und ist unvollständig.");
+            job.Log(Texte.Both(TextId.LogBackupFolder, folder));
+            job.Log(new Msg(Texte.German(TextId.LogBackedUpBy, m.User, m.Computer, m.Date.ToString("dd.MM.yyyy HH:mm")),
+                            Texte.Get(TextId.LogBackedUpBy, m.User, m.Computer, Texte.DateTimeText(m.Date))));
+            job.Log(Texte.Both(TextId.LogTargetProfile, CurrentUser.Name, CurrentUser.Profile));
+            if (!m.Complete) job.Warn(Texte.Both(TextId.BackupIncomplete));
 
             long total = 0;
             int files = 0;
@@ -341,7 +349,7 @@ namespace ProfilPilot
             {
                 job.Token.ThrowIfCancellationRequested();
                 job.Phase = it.Name;
-                job.Log("— " + it.Name + " —");
+                job.Log(Texte.Both(TextId.ItemSection, it.Label));
                 RunItem(it, job, () => RestoreItem(m, folder, it, copier, job));
             }
         }
@@ -354,32 +362,30 @@ namespace ProfilPilot
             {
                 case ItemKind.Folder:
                     {
-                        if (!Directory.Exists(LongPath.L(store)) || Paths.IsReparse(store)) { job.Warn("Nicht in der Sicherung – übersprungen."); return; }
-                        if (string.IsNullOrEmpty(it.Source)) { job.Error("Zielordner für " + it.Name + " nicht gefunden."); return; }
-                        if (Paths.IsInside(it.Source, store)) { job.Error("Zielordner liegt in der Sicherung – übersprungen."); return; }
+                        if (!Directory.Exists(LongPath.L(store)) || Paths.IsReparse(store)) { job.Warn(Texte.Both(TextId.NotInBackupSkipped)); return; }
+                        if (string.IsNullOrEmpty(it.Source)) { job.Error(Texte.Both(TextId.TargetFolderNotFound, it.Label)); return; }
+                        if (Paths.IsInside(it.Source, store)) { job.Error(Texte.Both(TextId.TargetInBackup)); return; }
                         if (it.Extra)
                         {
                             // Ziel unmittelbar vor dem Schreiben noch einmal prüfen
-                            string why = Catalog.BlockedTarget(it.Source);
-                            if (why != null) { job.Error(it.Source + ": " + why); return; }
+                            Msg why = Catalog.BlockedTarget(it.Source);
+                            if (why != null) { job.Error(Texte.Both(TextId.ItemError, it.Source, why)); return; }
                         }
-                        job.Log("Nach " + it.Source);
+                        job.Log(Texte.Both(TextId.LogTo, it.Source));
                         copier.CopyTree(store, it.Source, null, r);
-                        job.Note = Summary(r);
-                        job.Log(job.Note);
+                        LogSummary(job, r);
                         return;
                     }
 
                 case ItemKind.Pst:
                     {
-                        if (!Directory.Exists(LongPath.L(store)) || Paths.IsReparse(store)) { job.Warn("Nicht in der Sicherung – übersprungen."); return; }
+                        if (!Directory.Exists(LongPath.L(store)) || Paths.IsReparse(store)) { job.Warn(Texte.Both(TextId.NotInBackupSkipped)); return; }
                         // nur .pst-Dateien, und nur innerhalb des Profils (Pfade relativ zum Profil)
                         var saved = copier.Filter;
                         copier.Filter = new CopyFilter { OnlyExtension = ".pst" };
                         try { copier.CopyTree(store, CurrentUser.Profile, null, r); }
                         finally { copier.Filter = saved; }
-                        job.Note = Summary(r);
-                        job.Log(job.Note);
+                        LogSummary(job, r);
                         return;
                     }
 
@@ -387,28 +393,28 @@ namespace ProfilPilot
                     {
                         string src = Path.Combine(store, "Stream_Autocomplete.dat");
                         var fi = new FileInfo(LongPath.L(src));
-                        if (!fi.Exists || fi.Length > 64L * 1024 * 1024 || (fi.Attributes & FileAttributes.ReparsePoint) != 0) { job.Warn("Nicht in der Sicherung – übersprungen."); return; }
+                        if (!fi.Exists || fi.Length > 64L * 1024 * 1024 || (fi.Attributes & FileAttributes.ReparsePoint) != 0) { job.Warn(Texte.Both(TextId.NotInBackupSkipped)); return; }
                         string target = Catalog.AutocompleteFile(it.Source);
                         if (target == null)
                         {
-                            job.Warn("Outlook ist in diesem Profil noch nicht eingerichtet. Outlook einmal starten (Konto einrichten), beenden und dann „Wiederherstellen“ nur für die Autovervollständigung erneut ausführen.");
+                            job.Warn(Texte.Both(TextId.OutlookNotSetUp));
                             return;
                         }
-                        if (Browsers.Running("outlook")) { job.Warn("Outlook läuft – bitte beenden und diesen Eintrag erneut wiederherstellen."); return; }
-                        if (ReplaceSet(copier, r, job, Path.GetDirectoryName(target), new[] { src }, new[] { Path.GetFileName(target) }, null)) job.Note = "übernommen";
+                        if (Browsers.Running("outlook")) { job.Warn(Texte.Both(TextId.OutlookRunningRestore)); return; }
+                        if (ReplaceSet(copier, r, job, Path.GetDirectoryName(target), new[] { src }, new[] { Path.GetFileName(target) }, null)) job.Note = Texte.Get(TextId.Taken);
                         return;
                     }
 
                 case ItemKind.Files:
                     {
-                        if (!Directory.Exists(LongPath.L(store)) || Paths.IsReparse(store)) { job.Warn("Nicht in der Sicherung – übersprungen."); return; }
+                        if (!Directory.Exists(LongPath.L(store)) || Paths.IsReparse(store)) { job.Warn(Texte.Both(TextId.NotInBackupSkipped)); return; }
                         if (!string.IsNullOrEmpty(it.RequireDir) && !Directory.Exists(it.RequireDir))
                         {
-                            job.Warn(it.Name + ": hier noch nicht vorhanden (App nicht installiert oder noch nie gestartet) – übersprungen.");
+                            job.Warn(Texte.Both(TextId.AppNotPresentYet, it.Label));
                             return;
                         }
-                        if (!string.IsNullOrEmpty(it.Process) && Browsers.Running(it.Process)) { job.Warn(it.Name + " ist geöffnet – bitte schließen und diesen Eintrag erneut wiederherstellen."); return; }
-                        if (Directory.Exists(it.Source) && Paths.IsReparse(it.Source)) { job.Warn(it.Source + " ist eine Verknüpfung – übersprungen."); return; }
+                        if (!string.IsNullOrEmpty(it.Process) && Browsers.Running(it.Process)) { job.Warn(Texte.Both(TextId.ItemOpenRestore, it.Label)); return; }
+                        if (Directory.Exists(it.Source) && Paths.IsReparse(it.Source)) { job.Warn(Texte.Both(TextId.IsLinkSkipped, it.Source)); return; }
                         var sources = new List<string>();
                         foreach (string name in it.FileNames)
                         {
@@ -416,26 +422,26 @@ namespace ProfilPilot
                             var fi = new FileInfo(LongPath.L(src));
                             sources.Add(fi.Exists && fi.Length <= 256L * 1024 * 1024 && !Paths.IsLink(src, fi.Attributes) ? src : null);
                         }
-                        if (sources[0] == null) { job.Warn(it.Name + ": „" + it.FileNames[0] + "“ fehlt in der Sicherung – nichts geändert."); return; }
-                        string note;
-                        string incomplete = SetProblem(store, it.FileNames, sources, m.Format, out note);
-                        if (incomplete != null) { job.Warn(it.Name + ": " + incomplete + " – nichts geändert."); return; }
-                        if (note != null) job.Warn(it.Name + ": " + note);
+                        if (sources[0] == null) { job.Warn(Texte.Both(TextId.FileMissingInBackup, it.Label, it.FileNames[0])); return; }
+                        Msg note;
+                        Msg incomplete = SetProblem(store, it.FileNames, sources, m.Format, out note);
+                        if (incomplete != null) { job.Warn(Texte.Both(TextId.NothingChanged, it.Label, incomplete)); return; }
+                        if (note != null) job.Warn(Texte.Both(TextId.ItemError, it.Label, note));
                         Directory.CreateDirectory(it.Source);
                         if (ReplaceSet(copier, r, job, it.Source, sources, it.FileNames, null))
-                            job.Note = Paths.Count(sources.Count(x => x != null), "Datei", "Dateien") + " übernommen";
+                            job.Note = Texte.Get(TextId.CountTaken, Paths.Count(sources.Count(x => x != null), TextId.File, TextId.Files));
                         return;
                     }
 
                 case ItemKind.Chromium:
                     {
-                        if (!Directory.Exists(LongPath.L(store)) || Paths.IsReparse(store)) { job.Warn("Nicht in der Sicherung – übersprungen."); return; }
+                        if (!Directory.Exists(LongPath.L(store)) || Paths.IsReparse(store)) { job.Warn(Texte.Both(TextId.NotInBackupSkipped)); return; }
                         if (Browsers.FindExe(it.Exe) == null)
                         {
-                            job.Warn(it.Name + " ist hier nicht installiert. Die Lesezeichen liegen als HTML-Datei im Ordner „Browser“ der Sicherung.");
+                            job.Warn(Texte.Both(TextId.BrowserNotInstalledHtml, it.Label));
                             return;
                         }
-                        if (Browsers.Running(it.Process)) job.Warn(it.Name + " läuft – die Lesezeichen werden eventuell beim Beenden überschrieben.");
+                        if (Browsers.Running(it.Process)) job.Warn(Texte.Both(TextId.BrowserRunningOverwrite, it.Label));
                         var saved = copier.OnlyNewer;
                         copier.OnlyNewer = false;
                         try
@@ -451,41 +457,41 @@ namespace ProfilPilot
                                 {
                                     if (d.Name != "Default")
                                     {
-                                        job.Warn("Profil „" + d.Name + "“ gibt es hier nicht. Die Lesezeichen bitte aus der HTML-Datei im Ordner „Browser“ der Sicherung importieren.");
+                                        job.Warn(Texte.Both(TextId.ProfileMissingHere, d.Name));
                                         continue;
                                     }
                                     Directory.CreateDirectory(targetDir);
                                 }
-                                else if (Paths.IsReparse(targetDir)) { job.Warn("Profilordner „" + d.Name + "“ ist eine Verknüpfung – übersprungen."); continue; }
+                                else if (Paths.IsReparse(targetDir)) { job.Warn(Texte.Both(TextId.ProfileDirLink, d.Name)); continue; }
                                 if (ReplaceSet(copier, r, job, targetDir, new[] { src }, new[] { "Bookmarks" }, null))
-                                    job.Log("Profil „" + d.Name + "“: Lesezeichen übernommen");
+                                    job.Log(Texte.Both(TextId.ProfileBookmarksTaken, d.Name));
                             }
                         }
                         finally { copier.OnlyNewer = saved; }
-                        job.Note = Paths.Count(r.Copied, "Profil", "Profile") + " übernommen";
+                        job.Note = Texte.Get(TextId.CountTaken, Paths.Count(r.Copied, TextId.ProfileOne, TextId.ProfileMany));
                         return;
                     }
 
                 case ItemKind.Firefox:
                     {
-                        if (!Directory.Exists(LongPath.L(store)) || Paths.IsReparse(store)) { job.Warn("Nicht in der Sicherung – übersprungen."); return; }
+                        if (!Directory.Exists(LongPath.L(store)) || Paths.IsReparse(store)) { job.Warn(Texte.Both(TextId.NotInBackupSkipped)); return; }
                         if (Browsers.FindExe(it.Exe) == null)
                         {
-                            job.Warn("Firefox ist hier nicht installiert – übersprungen.");
+                            job.Warn(Texte.Both(TextId.FirefoxNotInstalled));
                             return;
                         }
-                        if (Browsers.Running(it.Process)) { job.Warn("Firefox läuft – bitte beenden und „Wiederherstellen“ nur für Firefox erneut ausführen."); return; }
+                        if (Browsers.Running(it.Process)) { job.Warn(Texte.Both(TextId.FirefoxRunningRestore)); return; }
                         string target = Browsers.FirefoxDefault(it.Source);
                         if (target == null)
                         {
-                            job.Log("Firefox hat in diesem Profil noch kein Profil – wird angelegt …");
+                            job.Log(Texte.Both(TextId.FirefoxCreatingProfile));
                             target = Browsers.CreateFirefoxProfile(Browsers.FindExe(it.Exe), it.Source, job);
                             if (target == null)
                             {
-                                job.Warn("Das Firefox-Profil konnte nicht angelegt werden. Firefox einmal starten und beenden, dann „Wiederherstellen“ nur für Firefox erneut ausführen.");
+                                job.Warn(Texte.Both(TextId.FirefoxProfileFailed));
                                 return;
                             }
-                            job.Log("Firefox-Profil angelegt: " + Path.GetFileName(target));
+                            job.Log(Texte.Both(TextId.FirefoxProfileCreated, Path.GetFileName(target)));
                         }
                         string srcDir = null;
                         if (m.FirefoxDefault.Length > 0 && Directory.Exists(Path.Combine(store, m.FirefoxDefault))) srcDir = Path.Combine(store, m.FirefoxDefault);
@@ -496,7 +502,7 @@ namespace ProfilPilot
                         }
                         if (srcDir == null || Paths.IsReparse(srcDir) || !File.Exists(Path.Combine(srcDir, "places.sqlite")))
                         {
-                            job.Warn("Kein eindeutiges Firefox-Profil in der Sicherung gefunden.");
+                            job.Warn(Texte.Both(TextId.FirefoxNoProfileInBackup));
                             return;
                         }
                         // erst alles neben die Ziele kopieren, dann die bisherigen Dateien (auch -wal, -shm) beiseitelegen und tauschen
@@ -507,36 +513,36 @@ namespace ProfilPilot
                             var fi = new FileInfo(LongPath.L(src));
                             sources.Add(fi.Exists && !Paths.IsLink(src, fi.Attributes) ? src : null);
                         }
-                        if (sources[0] == null) { job.Warn("places.sqlite fehlt in der Sicherung – nichts geändert."); return; }
-                        string note;
-                        string incomplete = SetProblem(srcDir, Browsers.FirefoxFiles, sources, m.Format, out note);
-                        if (incomplete != null) { job.Warn("Firefox: " + incomplete + " – nichts geändert."); return; }
-                        if (note != null) job.Warn("Firefox: " + note);
+                        if (sources[0] == null) { job.Warn(Texte.Both(TextId.PlacesMissing)); return; }
+                        Msg note;
+                        Msg incomplete = SetProblem(srcDir, Browsers.FirefoxFiles, sources, m.Format, out note);
+                        if (incomplete != null) { job.Warn(Texte.Both(TextId.NothingChanged, "Firefox", incomplete)); return; }
+                        if (note != null) job.Warn(Texte.Both(TextId.ItemError, "Firefox", note));
                         if (!ReplaceSet(copier, r, job, target, sources, Browsers.FirefoxFiles, new[] { "places.sqlite-shm", "favicons.sqlite-shm" })) return;
-                        job.Log("Lesezeichen in das Profil „" + Path.GetFileName(target) + "“ übernommen");
-                        job.Note = "übernommen";
+                        job.Log(Texte.Both(TextId.BookmarksIntoProfile, Path.GetFileName(target)));
+                        job.Note = Texte.Get(TextId.Taken);
                         return;
                     }
 
                 case ItemKind.NetDrives:
                     {
                         var list = NetDrives.Parse(ReadText(store));
-                        if (list.Count == 0) { job.Log("Keine Netzlaufwerke in der Sicherung."); job.Skipped = true; job.Note = "keine"; return; }
+                        if (list.Count == 0) { job.Log(Texte.Both(TextId.NoNetDrivesInBackup)); job.Skipped = true; job.Note = Texte.Get(TextId.None); return; }
                         int connected = 0;
                         foreach (var x in list)
                         {
                             job.Token.ThrowIfCancellationRequested();
                             job.Current = x.Key + " " + x.Value;
-                            if (NetDrives.InUse(x.Key)) job.Log(x.Key + " ist schon belegt – " + x.Value + " nicht verbunden");
+                            if (NetDrives.InUse(x.Key)) job.Log(Texte.Both(TextId.DriveInUse, x.Key, x.Value));
                             else if (Allowed(job, x.Value))
                             {
                                 int code = NetDrives.Connect(x.Key, x.Value);
-                                if (code == 0) { job.Log(x.Key + " " + x.Value + " verbunden"); connected++; }
-                                else job.Warn(x.Key + " " + x.Value + ": " + Printers.ErrorText(code));
+                                if (code == 0) { job.Log(Texte.Both(TextId.Connected, x.Key + " " + x.Value)); connected++; }
+                                else job.Warn(Texte.Both(TextId.ItemError, x.Key + " " + x.Value, Printers.ErrorText(code)));
                             }
                             job.AddFiles(1);
                         }
-                        job.Note = connected + " von " + list.Count + " verbunden";
+                        job.Note = Texte.Get(TextId.ConnectedOf, connected, list.Count);
                         return;
                     }
 
@@ -544,7 +550,7 @@ namespace ProfilPilot
                     {
                         string def;
                         var list = Printers.Parse(ReadText(store), out def);
-                        if (list.Count == 0) job.Log("Keine Netzwerkdrucker in der Sicherung.");
+                        if (list.Count == 0) job.Log(Texte.Both(TextId.NoPrintersInBackup));
                         int connected = 0;
                         foreach (string p in list)
                         {
@@ -553,15 +559,15 @@ namespace ProfilPilot
                             job.AddFiles(1);
                             if (!Allowed(job, p)) continue;
                             int code = Printers.Connect(p);
-                            if (code == 0) { job.Log(p + " verbunden"); connected++; }
-                            else job.Warn(p + ": " + Printers.ErrorText(code));
+                            if (code == 0) { job.Log(Texte.Both(TextId.Connected, p)); connected++; }
+                            else job.Warn(Texte.Both(TextId.ItemError, p, Printers.ErrorText(code)));
                         }
-                        job.Note = list.Count == 0 ? "keine" : connected + " von " + list.Count + " verbunden";
+                        job.Note = list.Count == 0 ? Texte.Get(TextId.None) : Texte.Get(TextId.ConnectedOf, connected, list.Count);
                         if (def != null && (!def.StartsWith(@"\\", StringComparison.Ordinal) || Allowed(job, def)))
                         {
                             int code = Printers.SetDefault(def);
-                            if (code == 0) job.Log("Standarddrucker: " + def);
-                            else job.Warn("Standarddrucker " + def + " nicht gesetzt: " + Printers.ErrorText(code));
+                            if (code == 0) job.Log(Texte.Both(TextId.DefaultPrinter, def));
+                            else job.Warn(Texte.Both(TextId.DefaultPrinterNotSet, def, Printers.ErrorText(code)));
                         }
                         return;
                     }
@@ -569,10 +575,10 @@ namespace ProfilPilot
                 case ItemKind.Wallpaper:
                     {
                         string name = m.WallpaperFile;
-                        if (name.Length == 0 || !Wallpaper.Extensions.Contains(Path.GetExtension(name).ToLowerInvariant())) { job.Log("Kein Hintergrundbild in der Sicherung."); return; }
+                        if (name.Length == 0 || !Wallpaper.Extensions.Contains(Path.GetExtension(name).ToLowerInvariant())) { job.Log(Texte.Both(TextId.NoWallpaperInBackup)); return; }
                         string src = Path.Combine(store, name);
                         var fi = new FileInfo(LongPath.L(src));
-                        if (!fi.Exists || fi.Length > Wallpaper.MaxSize || (fi.Attributes & FileAttributes.ReparsePoint) != 0) { job.Warn("Hintergrundbild fehlt in der Sicherung."); return; }
+                        if (!fi.Exists || fi.Length > Wallpaper.MaxSize || (fi.Attributes & FileAttributes.ReparsePoint) != 0) { job.Warn(Texte.Both(TextId.WallpaperMissing)); return; }
                         string dir = Path.Combine(Settings.Folder, "Hintergrund");
                         Directory.CreateDirectory(dir);
                         string dst = Path.Combine(dir, name);
@@ -582,8 +588,8 @@ namespace ProfilPilot
                         try { ok = copier.CopyFile(fi, src, dst, r); }
                         finally { copier.OnlyNewer = saved; }
                         if (!ok) return;
-                        if (Wallpaper.Apply(dst, m.WallpaperStyle)) { job.Log("Hintergrundbild eingestellt"); job.Note = "eingestellt"; }
-                        else job.Warn("Hintergrundbild nicht eingestellt (eventuell per Gruppenrichtlinie vorgegeben).");
+                        if (Wallpaper.Apply(dst, m.WallpaperStyle)) { job.Log(Texte.Both(TextId.WallpaperSet)); job.Note = Texte.Get(TextId.SetDone); }
+                        else job.Warn(Texte.Both(TextId.WallpaperNotSet));
                         return;
                     }
             }
@@ -620,7 +626,7 @@ namespace ProfilPilot
         {
             string s = Printers.Server(unc);
             if (s != null && job.Servers != null && job.Servers.Contains(s)) return true;
-            job.Warn(unc + ": Server nicht freigegeben – nicht verbunden.");
+            job.Warn(Texte.Both(TextId.ServerNotAllowed, unc));
             return false;
         }
 
@@ -628,10 +634,10 @@ namespace ProfilPilot
         {
             var fi = new FileInfo(LongPath.L(path));
             if (!fi.Exists) return new string[0];
-            if ((fi.Attributes & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException(Path.GetFileName(path) + " ist ungültig.");
+            if ((fi.Attributes & FileAttributes.ReparsePoint) != 0) throw new MsgException(Texte.Both(TextId.FileInvalid, Path.GetFileName(path)));
             // ein Öffnen, Grenze beim Lesen
             var lines = SafeIo.ReadLines(LongPath.L(path), 64 * 1024, Encoding.UTF8);
-            if (lines == null) throw new InvalidDataException(Path.GetFileName(path) + " ist ungültig.");
+            if (lines == null) throw new MsgException(Texte.Both(TextId.FileInvalid, Path.GetFileName(path)));
             return lines;
         }
 
@@ -651,7 +657,7 @@ namespace ProfilPilot
             foreach (string name in names)
                 sb.Append(present.Contains(name, StringComparer.OrdinalIgnoreCase) ? '+' : '-').Append(name).Append("\r\n");
             try { File.WriteAllText(LongPath.L(Path.Combine(dir, SetFile)), sb.ToString(), new UTF8Encoding(false)); }
-            catch (Exception ex) { job.Error("Dateiliste nicht geschrieben – dieser Eintrag lässt sich nicht wiederherstellen: " + ex.Message); }
+            catch (Exception ex) { job.Error(Texte.Both(TextId.FileListNotWritten, Texte.Of(ex))); }
         }
 
         /// <summary>
@@ -662,7 +668,7 @@ namespace ProfilPilot
         /// und alle genannten Dateien müssen da sein; dass die Liste vollständig ist, lässt sich dann nicht belegen – note
         /// sagt das im Protokoll.
         /// </summary>
-        private static string SetProblem(string dir, IList<string> names, IList<string> sources, int format, out string note)
+        private static Msg SetProblem(string dir, IList<string> names, IList<string> sources, int format, out Msg note)
         {
             note = null;
             string list = Path.Combine(dir, SetFile);
@@ -671,48 +677,47 @@ namespace ProfilPilot
                 var fi = new FileInfo(LongPath.L(list));
                 if (!fi.Exists)
                 {
-                    if (format >= Manifest.FormatWithFileSets) return "Dateiliste der Sicherung fehlt (Sicherung unvollständig)";
-                    note = "Sicherung einer älteren Version ohne Dateiliste – nur die Hauptdatei ließ sich prüfen.";
+                    if (format >= Manifest.FormatWithFileSets) return Texte.Both(TextId.SetListMissing);
+                    note = Texte.Both(TextId.SetOldNoList);
                     return null;
                 }
-                if (Paths.IsLink(list, fi.Attributes)) return "Dateiliste der Sicherung ungültig";
+                if (Paths.IsLink(list, fi.Attributes)) return Texte.Both(TextId.SetListInvalid);
                 var raw = SafeIo.ReadLines(LongPath.L(list), 4096, Encoding.UTF8); // ein Öffnen, Grenze beim Lesen
-                if (raw == null) return "Dateiliste der Sicherung ungültig";
+                if (raw == null) return Texte.Both(TextId.SetListInvalid);
                 var lines = raw.Select(x => x.Trim().TrimStart('\uFEFF')).Where(x => x.Length > 0).ToList();
                 bool withState = lines.Count > 0 && lines[0] == SetHeader;
                 if (!withState)
                 {
-                    if (format >= Manifest.FormatWithSetState) return "Dateiliste der Sicherung ungültig";
+                    if (format >= Manifest.FormatWithSetState) return Texte.Both(TextId.SetListInvalid);
                     bool main = false;
                     foreach (string name in lines)
                     {
                         int i = Index(names, name);
-                        if (i < 0) return "Dateiliste der Sicherung ungültig";
-                        if (sources[i] == null) return "Sicherung unvollständig („" + names[i] + "“ fehlt)";
+                        if (i < 0) return Texte.Both(TextId.SetListInvalid);
+                        if (sources[i] == null) return Texte.Both(TextId.SetIncompleteMissing, names[i]);
                         if (i == 0) main = true;
                     }
-                    if (!main) return "Dateiliste der Sicherung ungültig (Hauptdatei „" + names[0] + "“ nicht aufgeführt)";
-                    note = "Sicherung einer früheren Version: Die Dateiliste nennt nur Namen, ob sie vollständig ist, lässt sich nicht belegen. " +
-                        "Hauptdatei und alle genannten Dateien sind vorhanden.";
+                    if (!main) return Texte.Both(TextId.SetMainNotListed, names[0]);
+                    note = Texte.Both(TextId.SetOldNamesOnly);
                     return null;
                 }
                 var state = new char[names.Count];
                 foreach (string line in lines.Skip(1))
                 {
                     int i = line.Length > 1 && (line[0] == '+' || line[0] == '-') ? Index(names, line.Substring(1)) : -1;
-                    if (i < 0 || state[i] != '\0') return "Dateiliste der Sicherung ungültig";
+                    if (i < 0 || state[i] != '\0') return Texte.Both(TextId.SetListInvalid);
                     state[i] = line[0];
                 }
                 for (int i = 0; i < names.Count; i++)
                 {
-                    if (state[i] == '\0') return "Dateiliste der Sicherung unvollständig („" + names[i] + "“ nicht aufgeführt)";
-                    if (i == 0 && state[i] != '+') return "Dateiliste der Sicherung ungültig (Hauptdatei „" + names[0] + "“ nicht gesichert)";
-                    if (state[i] == '+' && sources[i] == null) return "Sicherung unvollständig („" + names[i] + "“ fehlt)";
-                    if (state[i] == '-' && sources[i] != null) return "Dateiliste widerspricht der Sicherung („" + names[i] + "“ liegt vor, war beim Sichern aber nicht vorhanden)";
+                    if (state[i] == '\0') return Texte.Both(TextId.SetListIncomplete, names[i]);
+                    if (i == 0 && state[i] != '+') return Texte.Both(TextId.SetMainNotSaved, names[0]);
+                    if (state[i] == '+' && sources[i] == null) return Texte.Both(TextId.SetIncompleteMissing, names[i]);
+                    if (state[i] == '-' && sources[i] != null) return Texte.Both(TextId.SetContradicts, names[i]);
                 }
                 return null;
             }
-            catch { return "Dateiliste der Sicherung nicht lesbar"; }
+            catch { return Texte.Both(TextId.SetListUnreadable); }
         }
 
         private static int Index(IList<string> names, string name)
@@ -728,7 +733,7 @@ namespace ProfilPilot
             string aside = path + Aside;
             if (File.Exists(LongPath.L(aside))) aside = path + Aside + "-" + DateTime.Now.ToString("yyyyMMddHHmmss");
             File.Move(LongPath.L(path), LongPath.L(aside));
-            job.Log("Bisherige Datei umbenannt: " + Path.GetFileName(aside));
+            job.Log(Texte.Both(TextId.RenamedPrevious, Path.GetFileName(aside)));
             return aside;
         }
 
@@ -744,10 +749,10 @@ namespace ProfilPilot
         /// </summary>
         private static bool ReplaceSet(Copier copier, CopyResult r, Job job, string targetDir, IList<string> sources, IList<string> names, IEnumerable<string> alsoAside)
         {
-            string why;
+            Msg why;
             using (var hold = Paths.LockDir(targetDir, null, out why))
             {
-                if (hold == null) { job.Warn(why + " – nichts geändert."); return false; }
+                if (hold == null) { job.Warn(Texte.Both(TextId.WhyNothingChanged, why)); return false; }
                 var previous = copier.HoldTarget(hold);
                 try { return ReplaceLocked(copier, r, job, hold.Path, sources, names, alsoAside); }
                 finally { copier.HoldTarget(previous); }
@@ -768,8 +773,8 @@ namespace ProfilPilot
                 {
                     if (sources[i] == null) continue;
                     string final = Path.Combine(targetDir, names[i]), stage = final + "." + Guid.NewGuid().ToString("N") + Staged;
-                    if (Paths.IsLink(final)) throw new IOException("„" + final + "“ ist eine Verknüpfung.");
-                    if (!copier.CopyFile(new FileInfo(LongPath.L(sources[i])), sources[i], stage, scratch)) throw new IOException("Kopie von „" + names[i] + "“ fehlgeschlagen.");
+                    if (Paths.IsLink(final)) throw new MsgException(Texte.Both(TextId.IsLink, final));
+                    if (!copier.CopyFile(new FileInfo(LongPath.L(sources[i])), sources[i], stage, scratch)) throw new MsgException(Texte.Both(TextId.CopyOfFailed, names[i]));
                     staged.Add(new KeyValuePair<string, string>(stage, final));
                 }
                 foreach (string name in names.Concat(alsoAside ?? Enumerable.Empty<string>()).Distinct(StringComparer.OrdinalIgnoreCase))
@@ -790,15 +795,15 @@ namespace ProfilPilot
             catch (OperationCanceledException)
             {
                 var left = Rollback(staged, moved, placed, job);
-                if (left.Count > 0) job.Error("Abgebrochen; Zurückrollen unvollständig – " + string.Join("; ", left));
+                if (left.Count > 0) job.Error(Texte.Both(TextId.CancelledRollbackIncomplete, Texte.Join("; ", left)));
                 throw;
             }
             catch (Exception ex)
             {
                 var left = Rollback(staged, moved, placed, job);
                 r.Failed++;
-                if (left.Count == 0) job.Error("Nicht übernommen, bisherige Dateien unverändert: " + ex.Message);
-                else job.Error("Nicht übernommen (" + ex.Message + "), und das Zurückrollen ist unvollständig – bitte von Hand zurückbenennen: " + string.Join("; ", left));
+                if (left.Count == 0) job.Error(Texte.Both(TextId.NotTakenUnchanged, Texte.Of(ex)));
+                else job.Error(Texte.Both(TextId.NotTakenRollbackIncomplete, Texte.Of(ex), Texte.Join("; ", left)));
                 return false;
             }
             finally { copier.OnlyNewer = saved; }
@@ -809,16 +814,16 @@ namespace ProfilPilot
         /// werden konnte (leer = alles wie vorher) – neue und vorbereitete Dateien, die noch im Ziel liegen, und bisherige Dateien, die noch
         /// unter ihrem Ausweichnamen liegen, jeweils mit Pfad.
         /// </summary>
-        private static List<string> Rollback(List<KeyValuePair<string, string>> staged, List<KeyValuePair<string, string>> moved, List<string> placed, Job job)
+        private static List<Msg> Rollback(List<KeyValuePair<string, string>> staged, List<KeyValuePair<string, string>> moved, List<string> placed, Job job)
         {
-            var left = new List<string>();
+            var left = new List<Msg>();
             foreach (string p in placed)
             {
                 try { if (File.Exists(LongPath.L(p))) File.Delete(LongPath.L(p)); }
                 catch (Exception ex)
                 {
-                    job.Error("Neue Datei nicht entfernt: " + p + " – " + ex.Message);
-                    left.Add("die neue Datei „" + p + "“ liegt noch im Ziel");
+                    job.Error(Texte.Both(TextId.NewFileNotRemoved, p, Texte.Of(ex)));
+                    left.Add(Texte.Both(TextId.LeftNewFile, p));
                 }
             }
             foreach (var x in staged)
@@ -826,8 +831,8 @@ namespace ProfilPilot
                 try { if (File.Exists(LongPath.L(x.Key))) File.Delete(LongPath.L(x.Key)); }
                 catch (Exception ex)
                 {
-                    job.Error("Vorbereitete Datei nicht entfernt: " + x.Key + " – " + ex.Message);
-                    left.Add("die vorbereitete Datei „" + x.Key + "“ liegt noch im Ziel");
+                    job.Error(Texte.Both(TextId.StagedFileNotRemoved, x.Key, Texte.Of(ex)));
+                    left.Add(Texte.Both(TextId.LeftStagedFile, x.Key));
                 }
             }
             foreach (var x in moved)
@@ -835,8 +840,8 @@ namespace ProfilPilot
                 try { File.Move(LongPath.L(x.Value), LongPath.L(x.Key)); }
                 catch (Exception ex)
                 {
-                    job.Error("Zurückbenennen fehlgeschlagen: " + x.Value + " → " + x.Key + " – " + ex.Message);
-                    left.Add("„" + x.Key + "“ liegt noch als „" + x.Value + "“");
+                    job.Error(Texte.Both(TextId.RenameBackFailed, x.Value, x.Key, Texte.Of(ex)));
+                    left.Add(Texte.Both(TextId.LeftAside, x.Key, x.Value));
                 }
             }
             return left;

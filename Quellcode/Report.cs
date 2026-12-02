@@ -57,6 +57,19 @@ namespace ProfilPilot
             return result;
         }
 
+        /// <summary>Ergebnis eines Eintrags (intern „OK“, „Fehler“, „Hinweis“, „übersprungen“) in der eingestellten Sprache.</summary>
+        private static string StatusText(string status)
+        {
+            switch (status)
+            {
+                case "OK": return Texte.Get(TextId.StatusOk);
+                case "Fehler": return Texte.Get(TextId.StatusError);
+                case "Hinweis": return Texte.Get(TextId.StatusNote);
+                case "übersprungen": return Texte.Get(TextId.StatusSkipped);
+                default: return status;
+            }
+        }
+
         private static string E(string s)
         {
             return WebUtility.HtmlEncode(Job.Clean(s ?? ""));
@@ -65,7 +78,7 @@ namespace ProfilPilot
         private static string Build(Job job, ReportHead head)
         {
             var sb = new StringBuilder();
-            sb.Append("<!DOCTYPE html>\r\n<html lang=\"de\">\r\n<head>\r\n<meta charset=\"utf-8\">\r\n<title>").Append(E(head.Title)).Append("</title>\r\n");
+            sb.Append("<!DOCTYPE html>\r\n<html lang=\"").Append(Texte.IsGerman ? "de" : "en").Append("\">\r\n<head>\r\n<meta charset=\"utf-8\">\r\n<title>").Append(E(head.Title)).Append("</title>\r\n");
             sb.Append("<style>\r\n");
             sb.Append("body{font-family:'Segoe UI',Arial,sans-serif;font-size:10.5pt;color:#1b1b1b;margin:32px auto;max-width:860px;padding:0 24px;}\r\n");
             sb.Append("h1{font-size:20pt;font-weight:600;margin:0 0 4px 0;}\r\n");
@@ -86,7 +99,7 @@ namespace ProfilPilot
             sb.Append("</style>\r\n</head>\r\n<body>\r\n");
 
             sb.Append("<h1>").Append(E(head.Title)).Append("</h1>\r\n");
-            sb.Append("<p class=\"sub\">Erstellt am ").Append(DateTime.Now.ToString("dd.MM.yyyy")).Append(" um ").Append(DateTime.Now.ToString("HH:mm")).Append(" Uhr</p>\r\n");
+            sb.Append("<p class=\"sub\">").Append(E(Texte.Get(TextId.ReportCreated, Texte.Date(DateTime.Now), DateTime.Now.ToString("HH:mm")))).Append("</p>\r\n");
 
             sb.Append("<table class=\"facts\">\r\n");
             foreach (var f in head.Facts) sb.Append("<tr><td>").Append(E(f.Key)).Append("</td><td>").Append(E(f.Value)).Append("</td></tr>\r\n");
@@ -100,11 +113,12 @@ namespace ProfilPilot
             lock (job.Problems) problems = job.Problems.ToList();
             if (entries.Count > 0)
             {
-                sb.Append("<h2>Ergebnis je Eintrag</h2>\r\n<table>\r\n<tr><th>Eintrag</th><th>Ergebnis</th><th>Einzelheiten</th></tr>\r\n");
+                sb.Append("<h2>").Append(E(Texte.Get(TextId.ReportPerItem))).Append("</h2>\r\n<table>\r\n<tr><th>").Append(E(Texte.Get(TextId.ReportItem))).Append("</th><th>")
+                  .Append(E(Texte.Get(TextId.ReportResult))).Append("</th><th>").Append(E(Texte.Get(TextId.ReportDetails))).Append("</th></tr>\r\n");
                 foreach (var e in entries)
                 {
                     string css = e.Status == "OK" ? "ok" : e.Status == "Fehler" ? "err" : e.Status == "Hinweis" ? "warn" : "skip";
-                    sb.Append("<tr><td>").Append(E(e.Name)).Append("</td><td class=\"").Append(css).Append("\">").Append(E(e.Status))
+                    sb.Append("<tr><td>").Append(E(e.Name)).Append("</td><td class=\"").Append(css).Append("\">").Append(E(StatusText(e.Status)))
                       .Append("</td><td>").Append(E(e.Text)).Append("</td></tr>\r\n");
                 }
                 sb.Append("</table>\r\n");
@@ -112,19 +126,19 @@ namespace ProfilPilot
 
             if (problems.Count > 0)
             {
-                sb.Append("<h2>Hinweise und Fehler</h2>\r\n<ul class=\"problems\">\r\n");
+                sb.Append("<h2>").Append(E(Texte.Get(TextId.ReportProblems))).Append("</h2>\r\n<ul class=\"problems\">\r\n");
                 foreach (string p in problems) sb.Append("<li>").Append(E(p)).Append("</li>\r\n");
                 sb.Append("</ul>\r\n");
             }
 
             if (head.Todo.Count > 0)
             {
-                sb.Append("<h2>Noch zu erledigen</h2>\r\n<ul class=\"todo\">\r\n");
+                sb.Append("<h2>").Append(E(Texte.Get(TextId.ReportTodo))).Append("</h2>\r\n<ul class=\"todo\">\r\n");
                 foreach (string t in head.Todo) sb.Append("<li>").Append(E(t)).Append("</li>\r\n");
                 sb.Append("</ul>\r\n");
             }
 
-            sb.Append("<p class=\"foot\">Profil Pilot ").Append(E(AppInfo.Version)).Append(" · Das vollständige Protokoll liegt im Sicherungsordner.</p>\r\n");
+            sb.Append("<p class=\"foot\">").Append(E(Texte.Get(TextId.ReportFoot, AppInfo.Version))).Append("</p>\r\n");
             sb.Append("</body>\r\n</html>\r\n");
             return sb.ToString();
         }

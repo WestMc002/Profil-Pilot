@@ -1,11 +1,12 @@
 name: Release
 
 # Release v<Version> aus dem signierten Release-Paket. Das Paket entsteht auf dem PC des Herausgebers
-# (Erstellen.bat: ZIP "Profil-Pilot-<Version>.zip" mit "Profil Pilot.exe" + Liesmich.txt, dazu ein mit dem
+# (Erstellen.bat: ZIP "Profil-Pilot-<Version>.zip" mit "Profil Pilot.exe", Liesmich.txt und Readme.txt, dazu ein mit dem
 # privaten Schlüssel signiertes Manifest) und liegt direkt im Ordner Release. Der Workflow baut nichts
 # selbst: Er prüft, dass ZIP und Manifest zur Version passen (Name, Version, SHA-256 - die Signatur prüft
 # erst Profil Pilot, der Schlüssel ist nicht auf GitHub), und hängt beide an das Release.
-# Release-Seite: oben "Änderungen" (Punkte aus dem Commit-Text zur Version), darunter die Installation.
+# Release-Seite: oben "Änderungen" und "Changes" (Punkte aus dem Commit-Text zur Version: erst deutsch, nach der
+# Zeile "English:" englisch), darunter die Installation auf Deutsch und Englisch.
 # - Run workflow (Versionsnummer): Release anlegen; gibt es es schon, nur den Release-Text auffrischen.
 # - Änderung dieser Datei auf main: Release-Texte aller vorhandenen Releases auffrischen.
 # - VORABVERSION: 'true' = neue Releases werden als "Pre-release" angelegt und vorhandene
@@ -66,15 +67,25 @@ jobs:
             $sha = git log --format=%H -F --grep="$ver" -n 1
             if (-not $sha) { $sha = git rev-parse HEAD }
             $body = git log -1 --format=%b $sha
-            $items = @($body -split "`r?`n" | Where-Object { $_ -match '^\s*[-*] ' } | ForEach-Object { '- ' + ($_.Trim() -replace '^[-*]\s+', '') })
-            if ($items.Count -eq 0) { $items = @('- siehe Liesmich.txt') }
+            # Zeilen mit "- ": zuerst deutsch, nach einer Zeile "English:" englisch (ohne "English:" alles deutsch)
+            $punkte = @(); $points = @(); $englisch = $false
+            foreach ($z in ($body -split "`r?`n")) {
+              if ($z -match '^\s*English:\s*$') { $englisch = $true; continue }
+              if ($z -match '^\s*[-*] ') {
+                $p = '- ' + ($z.Trim() -replace '^[-*]\s+', '')
+                if ($englisch) { $points += $p } else { $punkte += $p }
+              }
+            }
+            if ($punkte.Count -eq 0) { $punkte = @('- siehe Liesmich.txt') }
             # Texte mit Variablen ohne typografische Anführungszeichen (sonst ParserError in "…")
             $head = @()
             if ($env:VORABVERSION -eq 'true') {
-              $head = @('> **Vorabversion** – Profil Pilot ist noch in Erprobung. Vor dem ersten Einsatz beim Kunden bitte an einem Testrechner bzw. in einer VM ausprobieren.', '')
+              $head = @('> **Vorabversion** – Profil Pilot ist noch in Erprobung. Vor dem ersten Einsatz beim Kunden bitte an einem Testrechner bzw. in einer VM ausprobieren.', '>',
+                        '> **Pre-release** – Profil Pilot is still being tested. Please try it on a test computer or in a VM before using it at a customer.', '')
             }
-            $lines = $head + @('## Änderungen', '') + $items + @(
-              '',
+            $lines = $head + @('## Änderungen', '') + $punkte + @('')
+            if ($points.Count -gt 0) { $lines += @('## Changes', '') + $points + @('') }
+            $lines += @(
               '## Installation',
               '',
               "1. ``Profil-Pilot-$ver.zip`` herunterladen und in einen eigenen Ordner mit Schreibrechten entpacken, z. B. ``C:\Tools\Profil Pilot``.",
@@ -84,10 +95,22 @@ jobs:
               ''
             )
             # Signatur: alle Versionen auf GitHub haben ein signiertes Paket
-            if (Test-Path -LiteralPath "Release\Profil-Pilot-$ver.manifest") {
+            $signed = Test-Path -LiteralPath "Release\Profil-Pilot-$ver.manifest"
+            if ($signed) {
               $lines += @('Signatur: `Profil-Pilot-<Version>.manifest` ist die signierte Prüfsumme des ZIP. Profil Pilot installiert Updates nur, wenn diese Signatur gültig ist.', '')
             }
-            $lines += @('Voraussetzung: Windows 10 (ab Version 1803) oder 11 mit .NET Framework 4.7.2 oder neuer – ist dort vorhanden. Ausführliche Beschreibung: `Liesmich.txt` im ZIP.')
+            $lines += @('Voraussetzung: Windows 10 (ab Version 1803) oder 11 mit .NET Framework 4.7.2 oder neuer – ist dort vorhanden. Ausführliche Beschreibung: `Liesmich.txt` im ZIP.', '')
+            $lines += @(
+              "1. Download ``Profil-Pilot-$ver.zip`` and extract it into a folder of its own with write access, e.g. ``C:\Tools\Profil Pilot``.",
+              '2. In the old profile, start `Profil Pilot.exe`, go through the page “Before the move” and “Back up” (e.g. to a USB drive).',
+              '3. After the domain change, start it in the new account and choose “Restore”.',
+              '4. Complete profile with USMT: page “Complete profile (USMT)”, needs administrator rights. USMT is not included; Profil Pilot installs it directly from Microsoft on request.',
+              ''
+            )
+            if ($signed) {
+              $lines += @('Signature: `Profil-Pilot-<version>.manifest` is the signed checksum of the ZIP. Profil Pilot only installs updates with a valid signature.', '')
+            }
+            $lines += @('Requirements: Windows 10 (version 1803 or later) or 11 with .NET Framework 4.7.2 or later – included there. Full description: `Readme.txt` in the ZIP (from version 1.26; older versions: `Liesmich.txt`, German).')
             $lines | Set-Content -Path "notes\$ver.md" -Encoding utf8   # pwsh 7: UTF-8 ohne BOM
             Write-Host "---- $ver"; Get-Content "notes\$ver.md"
           }
@@ -115,8 +138,8 @@ jobs:
           $z = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $zip).Path)
           try { $namen = @($z.Entries | ForEach-Object { $_.FullName }) } finally { $z.Dispose() }
           if ($namen -notcontains 'Profil Pilot.exe') { throw 'Im ZIP fehlt Profil Pilot.exe' }
-          # nur EXE und Liesmich gehören ins ZIP
-          if (@($namen | Where-Object { $_ -notin @('Profil Pilot.exe', 'Liesmich.txt') }).Count -gt 0) { throw "Unerwartete Dateien im ZIP: $($namen -join ', ')" }
+          # nur EXE, Liesmich und Readme gehören ins ZIP
+          if (@($namen | Where-Object { $_ -notin @('Profil Pilot.exe', 'Liesmich.txt', 'Readme.txt') }).Count -gt 0) { throw "Unerwartete Dateien im ZIP: $($namen -join ', ')" }
           Write-Host "Release-Paket in Ordnung: $($namen -join ', ') - SHA256 $hash, Schluessel $($werte['Schluessel'])"
 
       - name: Release anlegen

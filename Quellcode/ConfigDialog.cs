@@ -26,9 +26,9 @@ namespace ProfilPilot
 
         private static readonly string[][] Sections =
         {
-            new[] { "Documents", "Dateien und Ordner" },
-            new[] { "Applications", "Programme und ihre Einstellungen" },
-            new[] { "WindowsComponents", "Windows-Einstellungen" }
+            new[] { "Documents", Texte.Get(TextId.UsmtDocuments) },
+            new[] { "Applications", Texte.Get(TextId.UsmtApplications) },
+            new[] { "WindowsComponents", Texte.Get(TextId.GroupWindows) }
         };
 
         public XmlDocument Result { get { return _doc; } }
@@ -40,7 +40,7 @@ namespace ProfilPilot
             var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 16L * 1024 * 1024 };
             using (var sr = new StringReader(xml))
             using (var r = XmlReader.Create(sr, settings)) doc.Load(r);
-            if (doc.DocumentElement == null || doc.DocumentElement.Name != "Configuration") throw new InvalidDataException("Config.xml hat keinen bekannten Aufbau.");
+            if (doc.DocumentElement == null || doc.DocumentElement.Name != "Configuration") throw new InvalidDataException(Texte.Get(TextId.ConfigXmlUnknown));
             Sanitize(doc);
             return doc;
         }
@@ -106,7 +106,7 @@ namespace ProfilPilot
         {
             _doc = (XmlDocument)doc.Clone();
             Theme.Refresh();
-            Text = "Umfang der USMT-Sicherung";
+            Text = Texte.Get(TextId.UsmtScopeTitle);
             Icon = Ui.WindowIcon();
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
@@ -119,8 +119,7 @@ namespace ProfilPilot
             {
                 BackColor = Ui.Back,
                 ForeColor = Ui.Muted,
-                Text = "Abgewählte Bereiche überträgt USMT nicht. Im Zweifel alles ausgewählt lassen; die Liste stammt von USMT selbst und " +
-                       "hängt davon ab, was auf diesem PC installiert ist."
+                Text = Texte.Get(TextId.UsmtScopeIntro)
             };
             intro.Location = new Point(pad, S(18));
             intro.Fit(W - 2 * pad);
@@ -167,17 +166,17 @@ namespace ProfilPilot
             Controls.Add(list);
 
             int by = list.Bottom + S(16);
-            var all = new ModernButton("Alle", '\0', false, k) { Margin = Padding.Empty };
+            var all = new ModernButton(Texte.Get(TextId.All), '\0', false, k) { Margin = Padding.Empty };
             all.Click += (s, e) => { foreach (var c in _checks) c.Value.Checked = true; };
-            var none = new ModernButton("Keine", '\0', false, k) { Margin = Padding.Empty };
+            var none = new ModernButton(Texte.Get(TextId.NoneButton), '\0', false, k) { Margin = Padding.Empty };
             none.Click += (s, e) => { foreach (var c in _checks) c.Value.Checked = false; };
-            var ok = new ModernButton("Übernehmen", '\0', true, k) { Margin = Padding.Empty };
+            var ok = new ModernButton(Texte.Get(TextId.Apply), '\0', true, k) { Margin = Padding.Empty };
             ok.Click += (s, e) =>
             {
                 foreach (var c in _checks) c.Key.SetAttribute("migrate", c.Value.Checked ? "yes" : "no");
                 DialogResult = DialogResult.OK;
             };
-            var cancel = new ModernButton("Abbrechen", '\0', false, k) { Margin = Padding.Empty, DialogResult = DialogResult.Cancel };
+            var cancel = new ModernButton(Texte.Get(TextId.Cancel), '\0', false, k) { Margin = Padding.Empty, DialogResult = DialogResult.Cancel };
             all.Location = new Point(pad, by);
             none.Location = new Point(all.Right + S(8), by);
             ok.Location = new Point(W - pad - ok.Width, by);

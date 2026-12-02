@@ -34,7 +34,7 @@ namespace ProfilPilot
         {
             { "msedge", "Microsoft Edge" }, { "chrome", "Google Chrome" }, { "firefox", "Firefox" },
             { "outlook", "Outlook" }, { "winword", "Word" }, { "excel", "Excel" }, { "powerpnt", "PowerPoint" },
-            { "onenote", "OneNote" }, { "msaccess", "Access" }, { "ms-teams", "Teams" }, { "teams", "Teams (klassisch)" }
+            { "onenote", "OneNote" }, { "msaccess", "Access" }, { "ms-teams", "Teams" }, { "teams", Texte.Get(TextId.TeamsClassic) }
         };
 
         private const uint QueryLimited = 0x1000, Synchronize = 0x00100000, Terminate = 0x0001;
@@ -71,7 +71,7 @@ namespace ProfilPilot
         public static string Describe(IEnumerable<RunningApp> apps)
         {
             return string.Join(", ", apps.GroupBy(a => a.Name).OrderBy(g => g.Key)
-                .Select(g => g.Key + (g.Count() > 1 ? " (" + g.Count() + " Prozesse)" : "")));
+                .Select(g => g.Count() > 1 ? Texte.Get(TextId.Processes, g.Key, g.Count()) : g.Key));
         }
 
         /// <summary>

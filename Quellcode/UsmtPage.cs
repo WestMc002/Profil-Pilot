@@ -50,23 +50,23 @@ namespace ProfilPilot
         /// <summary>Verschlüsselung der USMT-Sicherung (ScanState /encrypt, LoadState /decrypt).</summary>
         private const string Algorithm = "AES_256";
 
-        public UsmtPage(MainForm main, float scale, string preselectSid) : base(scale, "Komplettes Profil (USMT)")
+        public UsmtPage(MainForm main, float scale, string preselectSid) : base(scale, Texte.Get(TextId.NavUsmt))
         {
             _main = main;
 
             // ---------- USMT ----------
             _toolInfo = new WrapLabel();
-            _toolRefresh = Button("Erneut suchen", MenuHelper.Refresh, false);
+            _toolRefresh = Button(Texte.Get(TextId.SearchAgain), MenuHelper.Refresh, false);
             _toolRefresh.Click += (s, e) => FindTools();
-            _toLocal = Button("Neben Profil Pilot speichern", MenuHelper.Save, false);
-            _tip.SetToolTip(_toLocal, "USMT aus dem installierten Windows ADK in den Ordner „USMT“ neben Profil Pilot kopieren (z. B. auf den USB-Stick)");
+            _toLocal = Button(Texte.Get(TextId.SaveNextToApp), MenuHelper.Save, false);
+            _tip.SetToolTip(_toLocal, Texte.Get(TextId.SaveNextToAppTip));
             _toLocal.Click += async (s, e) => await CopyToLocalAsync();
-            _install = Button("USMT von Microsoft installieren", MenuHelper.Download, false);
-            _tip.SetToolTip(_install, "Den Installer des Windows ADK bei Microsoft laden und daraus nur USMT installieren (braucht Internet und Administratorrechte)");
+            _install = Button(Texte.Get(TextId.InstallUsmt), MenuHelper.Download, false);
+            _tip.SetToolTip(_install, Texte.Get(TextId.InstallUsmtTip));
             _install.Click += async (s, e) => await InstallAsync();
             _license = new LinkLabel
             {
-                Text = "Windows ADK: Download-Seite und Lizenzbedingungen von Microsoft",
+                Text = Texte.Get(TextId.AdkLink),
                 AutoSize = true,
                 BackColor = Ui.Card,
                 LinkColor = Ui.AccentText,
@@ -75,7 +75,7 @@ namespace ProfilPilot
                 LinkBehavior = LinkBehavior.HoverUnderline
             };
             _license.LinkClicked += (s, e) => Shell.OpenUrl(Usmt.AdkPage);
-            var tools = AddCard("USMT (User State Migration Tool von Microsoft)", (x, y, w) =>
+            var tools = AddCard(Texte.Get(TextId.CardUsmtTool), (x, y, w) =>
             {
                 _toolInfo.Location = new Point(x, y);
                 y += _toolInfo.Fit(w) + S(12);
@@ -97,13 +97,13 @@ namespace ProfilPilot
             _adminInfo = new WrapLabel
             {
                 Text = _elevated
-                    ? "Profil Pilot läuft mit Administratorrechten als " + CurrentUser.Name + "."
-                    : "USMT braucht Administratorrechte. Profil Pilot startet dafür neu; Windows fragt nach der Zustimmung bzw. nach einem Administratorkonto."
+                    ? Texte.Get(TextId.RunningAsAdminAs, CurrentUser.Name)
+                    : Texte.Get(TextId.UsmtNeedsAdminRestart)
             };
-            _elevate = Button("Als Administrator neu starten", MenuHelper.Shield, true);
+            _elevate = Button(Texte.Get(TextId.RestartAsAdmin), MenuHelper.Shield, true);
             _elevate.Visible = !_elevated;
             _elevate.Click += (s, e) => _main.RestartElevated(_selected != null ? _selected.Sid : CurrentUser.Sid);
-            var admin = AddCard("Administratorrechte", (x, y, w) =>
+            var admin = AddCard(Texte.Get(TextId.CardAdminRights), (x, y, w) =>
             {
                 _adminInfo.Location = new Point(x, y);
                 y += _adminInfo.Fit(w);
@@ -116,34 +116,33 @@ namespace ProfilPilot
             admin.Controls.Add(_elevate);
 
             // ---------- 1. Sichern ----------
-            var lProfile = MakeLabel("Profil", true);
-            var lScanStore = MakeLabel("Speicherort", true);
-            _profileSelect = new ModernButton("Profil wählen …", '\0', false, k) { DropDown = true, Margin = Padding.Empty, HeightUnits = 32 };
+            var lProfile = MakeLabel(Texte.Get(TextId.LabelProfile), true);
+            var lScanStore = MakeLabel(Texte.Get(TextId.LabelStore), true);
+            _profileSelect = new ModernButton(Texte.Get(TextId.ChooseProfile), '\0', false, k) { DropDown = true, Margin = Padding.Empty, HeightUnits = 32 };
             _profileSelect.UpdateSize();
             _profileSelect.Click += (s, e) => ShowProfileMenu();
             _scanStore = new ModernTextBox(k);
             _scanStore.Box.TextChanged += (s, e) => UpdateScanInfo();
-            _scanPick = PickButton(_scanStore, "Speicherort für die USMT-Sicherung wählen");
-            _hardlink = new ModernCheck("Hardlinks verwenden (schnell, braucht kaum Platz; nur auf demselben Laufwerk wie das Profil)", k) { BackColor = Ui.Card, Checked = false }; // Standard aus (Kopie im Speicher)
+            _scanPick = PickButton(_scanStore, Texte.Get(TextId.PickUsmtStore));
+            _hardlink = new ModernCheck(Texte.Get(TextId.UseHardlinks), k) { BackColor = Ui.Card, Checked = false }; // Standard aus (Kopie im Speicher)
             _hardlink.CheckedChanged += (s, e) => { UpdateEncryption(); UpdateScanInfo(); };
-            _otherDrives = new ModernCheck("Andere Laufwerke einbeziehen (D:, E: …; sonst nur das Profil und das Systemlaufwerk)", k) { BackColor = Ui.Card, Checked = false };
+            _otherDrives = new ModernCheck(Texte.Get(TextId.OtherDrives), k) { BackColor = Ui.Card, Checked = false };
             _otherDrives.CheckedChanged += (s, e) => UpdateScanInfo();
-            _tip.SetToolTip(_otherDrives, "Die Regeln von Microsoft (MigDocs.xml) suchen auf allen lokalen Laufwerken nach Benutzerdaten – auch in Spiele- " +
-                "und Datenlaufwerken. Ausgeschaltet schließt Profil Pilot alle anderen lokalen Laufwerke aus.");
-            _encrypt = new ModernCheck("Sicherung mit Kennwort verschlüsseln (AES-256; z. B. für eine externe Festplatte)", k) { BackColor = Ui.Card };
+            _tip.SetToolTip(_otherDrives, Texte.Get(TextId.OtherDrivesTip));
+            _encrypt = new ModernCheck(Texte.Get(TextId.EncryptBackup), k) { BackColor = Ui.Card };
             _encrypt.CheckedChanged += (s, e) => { UpdateEncryption(); UpdateScanInfo(); };
-            _lPassword = MakeLabel("Kennwort", true);
-            _lPassword2 = MakeLabel("Wiederholen", true);
+            _lPassword = MakeLabel(Texte.Get(TextId.LabelPassword), true);
+            _lPassword2 = MakeLabel(Texte.Get(TextId.LabelRepeat), true);
             _password = new ModernTextBox(k) { Password = true };
             _password2 = new ModernTextBox(k) { Password = true };
-            _tip.SetToolTip(_password.Box, "8 bis 256 Zeichen: Buchstaben (ohne Umlaute), Ziffern und Sonderzeichen, keine Leerzeichen und keine Anführungszeichen");
-            _scope = Button("Umfang festlegen …", MenuHelper.Settings, false);
-            _tip.SetToolTip(_scope, "USMT ermittelt, welche Programme und Windows-Einstellungen es auf diesem PC übertragen kann; einzelne Bereiche lassen sich abwählen");
+            _tip.SetToolTip(_password.Box, Texte.Get(TextId.PasswordTip));
+            _scope = Button(Texte.Get(TextId.SetScope), MenuHelper.Settings, false);
+            _tip.SetToolTip(_scope, Texte.Get(TextId.SetScopeTip));
             _scope.Click += async (s, e) => await ScopeAsync();
             _scanInfo = new WrapLabel { ForeColor = Ui.Muted };
-            _scanStart = Button("Profil sichern", MenuHelper.Upload, true);
+            _scanStart = Button(Texte.Get(TextId.BackUpProfile), MenuHelper.Upload, true);
             _scanStart.Click += async (s, e) => await ScanAsync();
-            var scan = AddCard("1. Profil sichern (im alten Konto bzw. in der alten Domäne)", (x, y, w) =>
+            var scan = AddCard(Texte.Get(TextId.CardStep1), (x, y, w) =>
             {
                 int lw = S(120);
                 lProfile.SetBounds(x, y, lw, S(32));
@@ -179,25 +178,25 @@ namespace ProfilPilot
                 _lPassword2, _password2, _scanInfo, _scanStart, _scope });
 
             // ---------- 2. Wiederherstellen ----------
-            var lLoadStore = MakeLabel("Speicherort", true);
-            var lOld = MakeLabel("Altes Konto", true);
-            var lNew = MakeLabel("Neues Konto", true);
+            var lLoadStore = MakeLabel(Texte.Get(TextId.LabelStore), true);
+            var lOld = MakeLabel(Texte.Get(TextId.LabelOldAccount), true);
+            var lNew = MakeLabel(Texte.Get(TextId.LabelNewAccount), true);
             _loadStore = new ModernTextBox(k);
             _loadStore.Box.TextChanged += (s, e) => { _loadTimer.Stop(); _loadTimer.Start(); };
             _loadTimer.Tick += (s, e) => { _loadTimer.Stop(); ReadStore(); };
-            _loadPick = PickButton(_loadStore, "USMT-Sicherung wählen (Ordner mit „USMT“)");
+            _loadPick = PickButton(_loadStore, Texte.Get(TextId.PickUsmtBackup));
             _oldAccount = new ModernTextBox(k);
             _newAccount = new ModernTextBox(k);
-            _tip.SetToolTip(_newAccount.Box, "Konto in der neuen Domäne, z. B. NEUEDOMAENE\\mmuster");
-            _lLoadPassword = MakeLabel("Kennwort", true);
+            _tip.SetToolTip(_newAccount.Box, Texte.Get(TextId.NewAccountTip));
+            _lLoadPassword = MakeLabel(Texte.Get(TextId.LabelPassword), true);
             _loadPassword = new ModernTextBox(k) { Password = true };
-            _tip.SetToolTip(_loadPassword.Box, "Kennwort, mit dem die Sicherung verschlüsselt wurde");
+            _tip.SetToolTip(_loadPassword.Box, Texte.Get(TextId.LoadPasswordTip));
             _loadInfo = new WrapLabel { ForeColor = Ui.Muted };
-            _check = Button("Konto prüfen", MenuHelper.Search, false);
+            _check = Button(Texte.Get(TextId.CheckAccount), MenuHelper.Search, false);
             _check.Click += (s, e) => CheckAccount(true);
-            _loadStart = Button("Profil wiederherstellen", MenuHelper.Download, true);
+            _loadStart = Button(Texte.Get(TextId.RestoreProfile), MenuHelper.Download, true);
             _loadStart.Click += async (s, e) => await LoadAsync();
-            var load = AddCard("2. Profil wiederherstellen (in der neuen Domäne, bevor sich das neue Konto anmeldet)", (x, y, w) =>
+            var load = AddCard(Texte.Get(TextId.CardStep2), (x, y, w) =>
             {
                 int lw = S(120);
                 lLoadStore.SetBounds(x, y, lw, S(32));
@@ -228,12 +227,11 @@ namespace ProfilPilot
             _cleanInfo = new WrapLabel
             {
                 ForeColor = Ui.Muted,
-                Text = "Erst, wenn sich das neue Konto angemeldet hat und alles da ist: Speicher (Ordner aus Schritt 2) löschen. " +
-                       "Bei Hardlinks bleiben die Dateien im Profil erhalten; nur der Speicher verschwindet."
+                Text = Texte.Get(TextId.CleanInfo)
             };
-            _clean = Button("Speicher löschen", MenuHelper.Delete, false);
+            _clean = Button(Texte.Get(TextId.DeleteStore), MenuHelper.Delete, false);
             _clean.Click += async (s, e) => await CleanAsync();
-            var clean = AddCard("3. Aufräumen", (x, y, w) =>
+            var clean = AddCard(Texte.Get(TextId.CardStep3), (x, y, w) =>
             {
                 _cleanInfo.Location = new Point(x, y);
                 y += _cleanInfo.Fit(w) + S(12);
@@ -245,25 +243,25 @@ namespace ProfilPilot
 
             // ---------- Ablauf ----------
             _run = new RunView(k);
-            _cancel = Button("Abbrechen", MenuHelper.Cancel, false);
+            _cancel = Button(Texte.Get(TextId.Cancel), MenuHelper.Cancel, false);
             _cancel.Enabled = false;
             _cancel.Click += (s, e) =>
             {
                 if (_job == null) return;
-                if (MessageBox.Show(FindForm(), "USMT jetzt beenden?\r\n\r\nDie Sicherung bzw. das neue Profil ist dann unvollständig.", Ui.AppName,
+                if (MessageBox.Show(FindForm(), Texte.Get(TextId.StopUsmtQuestion), Ui.AppName,
                     MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
                 _job.Cts.Cancel();
                 _cancel.Enabled = false;
-                _run.SetStatus("Wird abgebrochen …", Ui.Muted);
+                _run.SetStatus(Texte.Get(TextId.Cancelling), Ui.Muted);
             };
-            _openLog = Button("Protokoll öffnen", MenuHelper.Document, false);
+            _openLog = Button(Texte.Get(TextId.OpenLog), MenuHelper.Document, false);
             _openLog.Visible = false;
             _openLog.Click += (s, e) => { if (!string.IsNullOrEmpty(_lastLog) && File.Exists(_lastLog)) Ui.Open(_lastLog); };
-            _openUsmtLogs = Button("USMT-Protokolle", MenuHelper.Folder, false);
+            _openUsmtLogs = Button(Texte.Get(TextId.UsmtLogs), MenuHelper.Folder, false);
             _openUsmtLogs.Visible = false;
-            _tip.SetToolTip(_openUsmtLogs, "Protokolle von ScanState, LoadState und UsmtUtils (nur für Administratoren beschreibbar, unter %ProgramData%)");
+            _tip.SetToolTip(_openUsmtLogs, Texte.Get(TextId.UsmtLogsTip));
             _openUsmtLogs.Click += (s, e) => ShowUsmtLogs();
-            var run = AddCard("Ablauf", (x, y, w) =>
+            var run = AddCard(Texte.Get(TextId.CardRun), (x, y, w) =>
             {
                 y = _run.Place(x, y, w) + S(12);
                 _cancel.Location = new Point(x, y);
@@ -297,7 +295,7 @@ namespace ProfilPilot
         private async void LoadProfiles()
         {
             _profilesLoaded = true;
-            _profileSelect.Text = "Profile werden gelesen …";
+            _profileSelect.Text = Texte.Get(TextId.ReadingProfiles);
             List<LocalProfile> list;
             try { list = await Task.Run(() => Usmt.Profiles()); }
             catch { list = new List<LocalProfile>(); }
@@ -315,7 +313,7 @@ namespace ProfilPilot
 
         private ModernButton PickButton(ModernTextBox box, string title)
         {
-            var b = new ModernButton("Auswählen …", MenuHelper.Folder, false, k) { Margin = Padding.Empty, HeightUnits = 32 };
+            var b = new ModernButton(Texte.Get(TextId.Choose), MenuHelper.Folder, false, k) { Margin = Padding.Empty, HeightUnits = 32 };
             b.UpdateSize();
             b.Click += (s, e) =>
             {
@@ -332,21 +330,16 @@ namespace ProfilPilot
             _tools = Usmt.Find();
             if (_tools == null)
             {
-                _toolInfo.Text = "USMT wurde nicht gefunden. USMT gehört zum kostenlosen Windows ADK von Microsoft und wird nicht mit Profil Pilot verteilt:\r\n" +
-                    "1.  Auf einem eigenen PC das Windows ADK installieren, nur mit „User State Migration Tool (USMT)“.\r\n" +
-                    "2.  Den Ordner „C:\\Program Files (x86)\\Windows Kits\\10\\Assessment and Deployment Kit\\User State Migration Tool\\amd64“ " +
-                    "als „USMT“ neben Profil Pilot kopieren (z. B. auf den USB-Stick).";
+                _toolInfo.Text = Texte.Get(TextId.UsmtNotFound);
                 _toolInfo.ForeColor = Ui.Text;
             }
             else
             {
-                _toolInfo.Text = "Gefunden: " + _tools + "\r\nVersion " + Usmt.Version(_tools) +
-                    ". Vor jedem Lauf kopiert Profil Pilot USMT in einen geschützten Ordner und prüft die Signaturen von Microsoft.";
+                _toolInfo.Text = Texte.Get(TextId.UsmtFound, _tools, Usmt.Version(_tools));
                 _toolInfo.ForeColor = Ui.Muted;
             }
             if (_tools == null)
-                _toolInfo.Text += "\r\n\r\nOder hier: „USMT von Microsoft installieren“ lädt den Installer des Windows ADK direkt bei Microsoft und installiert daraus nur USMT. " +
-                    "Danach kann „Neben Profil Pilot speichern“ es auf den Stick kopieren.";
+                _toolInfo.Text += Texte.Get(TextId.OrInstallHere);
             // auf den Stick übernehmen: nur, wenn auf diesem PC ein Windows ADK mit USMT installiert ist
             _toLocal.Visible = Usmt.AdkInstalled;
             _install.Visible = !Usmt.AdkInstalled;
@@ -364,8 +357,8 @@ namespace ProfilPilot
             _toLocal.Enabled = _job == null && !_main.Busy;
             _install.Enabled = _elevated && _job == null && !_main.Busy;
             _tip.SetToolTip(_install, _elevated
-                ? "Den Installer des Windows ADK bei Microsoft laden und daraus nur USMT installieren (braucht Internet)"
-                : "Braucht Administratorrechte: erst „Als Administrator neu starten“");
+                ? Texte.Get(TextId.InstallUsmtTipAdmin)
+                : Texte.Get(TextId.NeedsAdminFirst));
             _profileSelect.Enabled = _job == null;
             foreach (var c in new Control[] { _scanStore, _scanPick, _hardlink, _otherDrives, _password, _password2, _loadStore, _loadPick, _oldAccount, _newAccount, _loadPassword }) c.Enabled = _job == null;
             _encrypt.Enabled = _job == null && !_hardlink.Checked;
@@ -381,7 +374,7 @@ namespace ProfilPilot
                 var profile = p;
                 menu.Items.Add(b.Item(p.Display, '\0', () => SelectProfile(profile)));
             }
-            if (_profiles.Count == 0) menu.Items.Add(b.Info("Keine Benutzerprofile gefunden"));
+            if (_profiles.Count == 0) menu.Items.Add(b.Info(Texte.Get(TextId.NoProfilesFound)));
             menu.Closed += (s, e) => BeginInvoke(new Action(menu.Dispose));
             MenuHelper.ShowOnScreen(menu, _profileSelect, new Point(0, _profileSelect.Height));
         }
@@ -389,7 +382,7 @@ namespace ProfilPilot
         private void SelectProfile(LocalProfile p)
         {
             _selected = p;
-            _profileSelect.Text = p == null ? "Profil wählen …" : p.Display;
+            _profileSelect.Text = p == null ? Texte.Get(TextId.ChooseProfile) : p.Display;
             _tip.SetToolTip(_profileSelect, p == null ? "" : p.Display + "\r\nSID " + p.Sid);
             UpdateScanInfo();
         }
@@ -400,28 +393,26 @@ namespace ProfilPilot
             string store = _scanStore.Text.Trim();
             string text;
             Color color = Ui.Muted;
-            if (_selected == null) text = "Bitte das Profil wählen, das gesichert werden soll.";
+            if (_selected == null) text = Texte.Get(TextId.ChooseProfileToBackup);
             else
             {
                 string profileRoot = Path.GetPathRoot(_selected.Path);
                 bool sameDrive = store.Length > 1 && string.Equals(SafeRoot(store), profileRoot, StringComparison.OrdinalIgnoreCase);
                 if (_hardlink.Checked && store.Length > 0 && !sameDrive)
                 {
-                    text = "Hardlinks gehen nur auf dem Laufwerk des Profils (" + profileRoot.TrimEnd('\\') + "). Bitte dort einen Ordner wählen oder Hardlinks ausschalten.";
+                    text = Texte.Get(TextId.HardlinksSameDrive, profileRoot.TrimEnd('\\'));
                     color = Ui.Red;
                 }
                 else if (_hardlink.Checked)
-                    text = "Gut für den Domänenwechsel auf demselben PC: Die Dateien bleiben, wo sie sind, und werden nur verknüpft. " +
-                           "Den Speicherort nicht löschen, bis Schritt 2 erledigt ist.";
+                    text = Texte.Get(TextId.HardlinksGood);
                 else
-                    text = "Die Daten werden in den Speicherort kopiert (z. B. auf eine externe Festplatte, für einen anderen PC). " +
-                           "Dort muss genug Platz für das ganze Profil sein.";
+                    text = Texte.Get(TextId.CopyInfo);
                 if (_encrypt.Checked)
-                    text += "\r\nOhne das Kennwort lässt sich die Sicherung nicht wiederherstellen – bitte gut aufbewahren.";
-                text += "\r\nUmfang: " + (_config == null ? "alles, was USMT kennt (Dateien, Programme, Windows-Einstellungen)."
-                    : ConfigDialog.Deselected(_config) == 0 ? "alles (angepasst, nichts abgewählt)." : ConfigDialog.Deselected(_config) + " Bereich(e) abgewählt.");
+                    text += Texte.Get(TextId.KeepPassword);
+                text += _config == null ? Texte.Get(TextId.ScopeAll)
+                    : ConfigDialog.Deselected(_config) == 0 ? Texte.Get(TextId.ScopeAllCustom) : Texte.Get(TextId.ScopeDeselected, ConfigDialog.Deselected(_config));
                 if (_selected.Loaded && Paths.Same(_selected.Path, CurrentUser.Profile))
-                    text += "\r\nDas ist das Profil, mit dem Sie gerade angemeldet sind. Bitte alle Programme schließen.";
+                    text += Texte.Get(TextId.CurrentProfileWarn);
             }
             _scanInfo.Text = text;
             _scanInfo.ForeColor = color;
@@ -470,15 +461,15 @@ namespace ProfilPilot
             _storeEncrypted = info != null && info.Encrypted;
             _lLoadPassword.Visible = _loadPassword.Visible = _storeEncrypted;
             if (!_storeEncrypted) _loadPassword.Text = "";
-            if (store.Length == 0) SetLoadInfo("Bitte den Speicherort der USMT-Sicherung wählen.", Ui.Muted);
-            else if (!Directory.Exists(store)) SetLoadInfo("Den Ordner gibt es nicht.", Ui.Red);
-            else if (!Directory.Exists(Path.Combine(store, "USMT"))) SetLoadInfo("In diesem Ordner liegt keine USMT-Sicherung (Unterordner „USMT“ fehlt).", Ui.Red);
-            else if (info == null) SetLoadInfo("USMT-Sicherung gefunden (ohne Angaben von Profil Pilot). Bitte das alte Konto eintragen.", Ui.Muted);
+            if (store.Length == 0) SetLoadInfo(Texte.Get(TextId.ChooseUsmtStore), Ui.Muted);
+            else if (!Directory.Exists(store)) SetLoadInfo(Texte.Get(TextId.FolderNotExists), Ui.Red);
+            else if (!Directory.Exists(Path.Combine(store, "USMT"))) SetLoadInfo(Texte.Get(TextId.NoUsmtBackupHere), Ui.Red);
+            else if (info == null) SetLoadInfo(Texte.Get(TextId.UsmtBackupNoInfo), Ui.Muted);
             else
             {
-                SetLoadInfo("Gesichert: " + info.Account + " auf " + info.Computer + " am " + info.Date.ToString("dd.MM.yyyy HH:mm") + " Uhr" +
-                    (info.Hardlink ? " · mit Hardlinks" : "") + (info.Encrypted ? " · verschlüsselt" : "") + (info.Config ? " · Umfang angepasst" : "") +
-                    (info.Complete ? "" : "\r\nDie Sicherung wurde nicht abgeschlossen."), info.Complete ? Ui.Muted : Ui.Red);
+                SetLoadInfo(Texte.Get(TextId.UsmtBackedUp, info.Account, info.Computer, Texte.DateTimeText(info.Date)) +
+                    (info.Hardlink ? Texte.Get(TextId.WithHardlinks) : "") + (info.Encrypted ? Texte.Get(TextId.Encrypted) : "") + (info.Config ? Texte.Get(TextId.ScopeCustomized) : "") +
+                    (info.Complete ? "" : Texte.Get(TextId.BackupNotFinished)), info.Complete ? Ui.Muted : Ui.Red);
                 if (_oldAccount.Text.Trim().Length == 0 || !Usmt.ValidAccount(_oldAccount.Text.Trim())) _oldAccount.Text = info.Account;
                 if (_newAccount.Text.Trim().Length == 0 && info.Account.Contains("\\"))
                 {
@@ -503,7 +494,7 @@ namespace ProfilPilot
             string acc = _newAccount.Text.Trim();
             if (!Usmt.ValidAccount(acc))
             {
-                if (loud) MessageBox.Show(FindForm(), "Bitte das neue Konto als DOMÄNE\\Benutzer eintragen, z. B. NEUEDOMAENE\\mmuster.", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if (loud) MessageBox.Show(FindForm(), Texte.Get(TextId.EnterNewAccount), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return null;
             }
             Cursor = Cursors.WaitCursor;
@@ -512,12 +503,12 @@ namespace ProfilPilot
             finally { Cursor = Cursors.Default; }
             if (sid == null)
             {
-                if (loud) MessageBox.Show(FindForm(), "Das Konto „" + acc + "“ wurde nicht gefunden.\r\n\r\nIst der PC schon in der neuen Domäne und der Domänencontroller erreichbar?",
+                if (loud) MessageBox.Show(FindForm(), Texte.Get(TextId.AccountNotFound, acc),
                     Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return null;
             }
-            string state = Usmt.IsLoaded(sid) ? "ist gerade angemeldet – bitte abmelden" : Usmt.HasProfile(sid) ? "hat auf diesem PC schon ein Profil" : "hat noch kein Profil auf diesem PC (gut)";
-            if (loud) MessageBox.Show(FindForm(), "Konto gefunden: " + acc + "\r\n" + sid + "\r\n\r\nDas Konto " + state + ".", Ui.AppName, MessageBoxButtons.OK,
+            string state = Usmt.IsLoaded(sid) ? Texte.Get(TextId.AccountSignedIn) : Usmt.HasProfile(sid) ? Texte.Get(TextId.AccountHasProfile) : Texte.Get(TextId.AccountNoProfile);
+            if (loud) MessageBox.Show(FindForm(), Texte.Get(TextId.AccountFound, acc, sid, state), Ui.AppName, MessageBoxButtons.OK,
                 Usmt.IsLoaded(sid) ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
             return sid;
         }
@@ -543,13 +534,13 @@ namespace ProfilPilot
             }
             catch
             {
-                MessageBox.Show(form, "Bitte als Speicherort einen Ordner angeben (nicht das Laufwerk selbst), z. B. C:\\USMT-Speicher.", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(form, Texte.Get(TextId.StoreNotDrive), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return null;
             }
             string parent = Path.GetDirectoryName(store);
             if (parent == null || !Directory.Exists(parent) || !Paths.SafeToTouch(parent))
             {
-                MessageBox.Show(form, "Der Speicherort muss auf einem lokalen Laufwerk liegen, und der übergeordnete Ordner muss vorhanden sein (ohne Verknüpfungen).",
+                MessageBox.Show(form, Texte.Get(TextId.StoreLocalParent),
                     Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return null;
             }
@@ -573,7 +564,7 @@ namespace ProfilPilot
             {
                 if (!create)
                 {
-                    MessageBox.Show(form, "Den Ordner „" + store + "“ gibt es nicht.", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(form, Texte.Get(TextId.FolderNotExistsNamed, store), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return null;
                 }
                 if (Protect.HasAcl(store))
@@ -581,12 +572,12 @@ namespace ProfilPilot
                     try { Protect.CreateDir(store, false); }
                     catch (Exception ex)
                     {
-                        MessageBox.Show(form, "Der Ordner konnte nicht angelegt werden.\r\n\r\n" + ex.Message, Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        MessageBox.Show(form, Texte.Get(TextId.FolderCreateFailed, ex.Message), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
                         return null;
                     }
                     if (!Protect.IsProtected(store))
                     {
-                        MessageBox.Show(form, "Der neue Ordner ist nicht wie erwartet geschützt. Bitte einen anderen Speicherort wählen.", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        MessageBox.Show(form, Texte.Get(TextId.NewFolderNotProtected), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         return null;
                     }
                     _createdStore = store;
@@ -599,7 +590,7 @@ namespace ProfilPilot
             }
             if (Paths.IsReparse(store))
             {
-                MessageBox.Show(form, "Der Speicherort ist eine Verknüpfung. Bitte den eigentlichen Ordner angeben.", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(form, Texte.Get(TextId.StoreIsLink), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return null;
             }
             // vorhandener Ordner: der Ordner selbst muss geschützt sein; seinen ganzen Inhalt prüft der Vorgang danach
@@ -608,7 +599,7 @@ namespace ProfilPilot
             if (Protect.IsProtected(store)) return store;
             if (!Protect.HasAcl(store)) return ConfirmNoAcl(store) ? store : null;
             if (Paths.IsReparse(store)) return null;
-            if (!OfferRepair(store, "„" + store + "“ können auch normale Benutzer ändern.", create)) return null;
+            if (!OfferRepair(store, Texte.Get(TextId.UsersCanChange, store), create)) return null;
             string rest = Protect.ChainProblem(store);
             if (rest != null)
             {
@@ -617,10 +608,8 @@ namespace ProfilPilot
             }
             if (Protect.IsProtected(store)) return store;
             MessageBox.Show(form, create
-                ? "Diesen Ordner können auch normale Benutzer ändern. Bitte einen neuen Ordner angeben – Profil Pilot legt ihn geschützt an."
-                : "Diesen Ordner können auch normale Benutzer ändern. Wer die Sicherung verändert, könnte bestimmen, was USMT mit Administratorrechten " +
-                  "auf diesen PC schreibt. Profil Pilot verwendet deshalb nur Sicherungen aus geschützten Ordnern (so legt Schritt 1 sie an) oder " +
-                  "von einem Datenträger ohne Rechteverwaltung (exFAT, FAT32; dann wird die Sicherung vorher in einen geschützten Bereich kopiert).",
+                ? Texte.Get(TextId.UsersCanChangeCreate)
+                : Texte.Get(TextId.UsersCanChangeLoad),
                 Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return null;
         }
@@ -629,33 +618,30 @@ namespace ProfilPilot
         /// Laufende Programme des zu sichernden Kontos melden und auf Wunsch beenden (AppCheck). Ergebnis: null = abbrechen,
         /// "" = nichts lief, sonst eine Zeile fürs Protokoll.
         /// </summary>
-        private async Task<string> CloseUserApps(string sid, string account)
+        private async Task<Msg> CloseUserApps(string sid, string account)
         {
             List<RunningApp> apps;
             try { apps = AppCheck.Find(sid); }
-            catch { return ""; }
-            if (apps.Count == 0) return "";
+            catch { return Msg.Raw(""); }
+            if (apps.Count == 0) return Msg.Raw("");
             var form = FindForm();
             try
             {
                 string list = AppCheck.Describe(apps);
-                var answer = MessageBox.Choose(form, "Für " + account + " laufen noch Programme, teils unsichtbar im Hintergrund:\r\n" + list + ".\r\n\r\n" +
-                    "Ihre Dateien sind dann gesperrt und fehlen in der Sicherung (z. B. Favoriten und Verlauf von Edge). " +
-                    "Beim Beenden gehen nicht gespeicherte Änderungen in diesen Programmen verloren.",
-                    MessageBoxIcon.Warning, "Programme beenden", "Ohne Beenden weiter", "Abbrechen", MessageBoxDefaultButton.Button1);
+                var answer = MessageBox.Choose(form, Texte.Get(TextId.AppsRunningQuestion, account, list),
+                    MessageBoxIcon.Warning, Texte.Get(TextId.EndPrograms), Texte.Get(TextId.ContinueWithout), Texte.Get(TextId.Cancel), MessageBoxDefaultButton.Button1);
                 if (answer == DialogResult.Cancel) return null;
-                if (answer == DialogResult.No) return "Hinweis: Programme liefen noch und wurden nicht beendet: " + list + ".";
+                if (answer == DialogResult.No) return Texte.Both(TextId.AppsNotEnded, list);
                 Cursor = Cursors.WaitCursor;
                 List<RunningApp> still;
                 try { still = await Task.Run(() => AppCheck.End(apps)); }
                 finally { Cursor = Cursors.Default; }
                 if (still.Count > 0)
                 {
-                    MessageBox.Show(form, "Nicht alle Programme ließen sich beenden: " + AppCheck.Describe(still) + ".\r\n\r\nBitte von Hand beenden " +
-                        "(z. B. im Task-Manager) und dann erneut sichern.", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(form, Texte.Get(TextId.AppsCouldNotEnd, AppCheck.Describe(still)), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return null;
                 }
-                return "Vor dem Sichern beendet: " + list + ".";
+                return Texte.Both(TextId.AppsEnded, list);
             }
             finally { AppCheck.Release(apps); }
         }
@@ -672,12 +658,8 @@ namespace ProfilPilot
             bool empty;
             try { empty = !Directory.EnumerateFileSystemEntries(store).Any(); }
             catch { empty = false; }
-            string text = problem + "\r\n\r\nUSMT arbeitet mit Administratorrechten; der Speicherort darf deshalb nur Administratoren gehören. " +
-                "Profil Pilot kann die Berechtigungen anpassen: Besitzer und Zugriff nur noch Administratoren und SYSTEM" +
-                (empty ? "." : " – auch für alles, was darin liegt.\r\n\r\nAchtung: Im Ordner liegt schon etwas. Bisher hätten es auch normale " +
-                    "Benutzer verändern können. Nur anpassen, wenn sicher ist, dass niemand sonst darauf Zugriff hatte" +
-                    (create ? "." : " – USMT spielt die Sicherung mit Administratorrechten ein."));
-            if (!MessageBox.Confirm(form, text, MessageBoxIcon.Warning, "Berechtigungen anpassen", empty)) return false;
+            string text = empty ? Texte.Get(TextId.RepairText, problem) : Texte.Get(TextId.RepairTextFull, problem, create ? "." : Texte.Get(TextId.RepairTextLoadEnd));
+            if (!MessageBox.Confirm(form, text, MessageBoxIcon.Warning, Texte.Get(TextId.AdjustPermissions), empty)) return false;
             try
             {
                 Protect.Repair(store);
@@ -685,16 +667,14 @@ namespace ProfilPilot
             }
             catch (Exception ex)
             {
-                MessageBox.Show(form, "Die Berechtigungen ließen sich nicht anpassen.\r\n\r\n" + ex.Message, Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(form, Texte.Get(TextId.PermissionsFailed, ex.Message), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return false;
             }
         }
 
         private static string ChainText(string chain)
         {
-            return chain + "\r\n\r\nUSMT arbeitet mit Administratorrechten. Wer den Speicherort oder einen übergeordneten Ordner austauschen kann, " +
-                "könnte bestimmen, welche Sicherung USMT liest oder wohin es schreibt.\r\n\r\nBitte einen Speicherort direkt auf einem Laufwerk " +
-                "wählen (z. B. C:\\USMT-Speicher) oder in einem Ordner, den nur Administratoren ändern dürfen.";
+            return Texte.Get(TextId.ChainText, chain);
         }
 
         /// <summary>
@@ -704,23 +684,23 @@ namespace ProfilPilot
         /// </summary>
         private static string Guarded(string store, Job job, string failed, Func<string> body)
         {
-            job.Phase = "Speicherort sperren";
-            string problem;
+            job.Phase = Texte.Get(TextId.PhaseLockStore);
+            Msg problem;
             using (var hold = Paths.LockDir(Path.GetDirectoryName(store), null, out problem))
             {
                 if (hold == null)
                 {
                     job.Error(problem);
-                    return failed + ": Der Speicherort lässt sich nicht gegen Austausch sperren – Einzelheiten im Protokoll.";
+                    return Texte.Get(TextId.CannotLockStore, failed);
                 }
-                if (Paths.IsReparse(store)) { job.Error("„" + store + "“ ist eine Verknüpfung."); return failed + " – Einzelheiten im Protokoll."; }
+                if (Paths.IsReparse(store)) { job.Error(Texte.Both(TextId.IsLink, store)); return Texte.Get(TextId.DetailsInLog, failed); }
                 if (Protect.HasAcl(store))
                 {
                     problem = Protect.ChainProblem(store);
                     if (problem != null)
                     {
                         job.Error(problem);
-                        return failed + ": Der Speicherort ist nicht gegen Austausch geschützt – Einzelheiten im Protokoll.";
+                        return Texte.Get(TextId.StoreNotGuarded, failed);
                     }
                 }
                 return body();
@@ -729,14 +709,13 @@ namespace ProfilPilot
 
         private bool ConfirmNoAcl(string store)
         {
-            return MessageBox.Show(FindForm(), "„" + store + "“ liegt auf einem Datenträger ohne Rechteverwaltung (z. B. exFAT oder FAT32). " +
-                "Jeder mit Zugriff auf den Datenträger kann die Sicherung lesen und verändern.\r\n\r\nTrotzdem verwenden?", Ui.AppName,
+            return MessageBox.Show(FindForm(), Texte.Get(TextId.NoAclQuestion, store), Ui.AppName,
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
         }
 
         // ================================================================== Ablauf
 
-        private async Task<bool> RunJob(string title, string folder, string logName, Func<Job, string> work)
+        private async Task<bool> RunJob(Msg title, string folder, string logName, Func<Job, string> work)
         {
             var job = new Job { Folder = folder };
             if (!_main.TryStartJob(job)) return false; // Update bestätigt: kein neuer Vorgang mehr
@@ -747,7 +726,7 @@ namespace ProfilPilot
             _usmtLogs = null;
             _cancel.Enabled = true;
             _run.Start(job);
-            job.Log("Profil Pilot " + AppInfo.Version + " – " + title);
+            job.Log(Texte.Both(TextId.LogUsmtHeader, AppInfo.Version, title));
             string result;
             Color color;
             bool ok = false;
@@ -759,14 +738,14 @@ namespace ProfilPilot
             }
             catch (OperationCanceledException)
             {
-                job.Log("Abgebrochen.");
-                result = "Abgebrochen.";
+                job.Log(Texte.Both(TextId.LogCancelled));
+                result = Texte.Get(TextId.LogCancelled);
                 color = Ui.Red;
             }
             catch (Exception ex)
             {
-                job.Error(ex.Message);
-                result = title + " fehlgeschlagen: " + ex.Message;
+                job.Error(Texte.Of(ex));
+                result = Texte.Get(TextId.TitleFailed, title, ex.Message);
                 color = Ui.Red;
             }
             _lastLog = Engine.SaveLog(job, logName);
@@ -823,14 +802,14 @@ namespace ProfilPilot
             var form = FindForm();
             string dst = Usmt.LocalPath;
             string question = Directory.Exists(dst)
-                ? "Neben Profil Pilot liegt schon ein Ordner „USMT“ (Version " + Usmt.Version(dst) + ").\r\n\r\nDurch USMT " + Usmt.Version(Usmt.AdkPath) + " aus dem Windows ADK ersetzen?"
-                : "USMT " + Usmt.Version(Usmt.AdkPath) + " aus dem Windows ADK nach\r\n" + dst + "\r\nkopieren?";
+                ? Texte.Get(TextId.UsmtFolderExistsQuestion, Usmt.Version(dst), Usmt.Version(Usmt.AdkPath))
+                : Texte.Get(TextId.UsmtCopyQuestion, Usmt.Version(Usmt.AdkPath), dst);
             if (MessageBox.Show(form, question, Ui.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question,
                 Directory.Exists(dst) ? MessageBoxDefaultButton.Button2 : MessageBoxDefaultButton.Button1) != DialogResult.Yes) return;
-            await RunJob("USMT neben Profil Pilot speichern", null, "Protokoll USMT speichern.txt", job =>
+            await RunJob(Texte.Both(TextId.TitleSaveUsmt), null, "Protokoll USMT speichern.txt", job =>
             {
                 Usmt.CopyToLocal(job);
-                return "Fertig: USMT liegt jetzt neben Profil Pilot.";
+                return Texte.Get(TextId.UsmtSavedDone);
             });
             FindTools();
         }
@@ -838,33 +817,30 @@ namespace ProfilPilot
         private async Task InstallAsync()
         {
             if (_main.Busy || !_elevated || Usmt.AdkInstalled) return;
-            if (MessageBox.Show(FindForm(), "Profil Pilot lädt jetzt den Installer des Windows ADK direkt bei Microsoft herunter, prüft die Signatur und installiert daraus " +
-                "nur das User State Migration Tool. Dafür braucht der PC Internet.\r\n\r\nEs gelten die Lizenzbedingungen von Microsoft für das Windows ADK " +
-                "(Link „Download-Seite und Lizenzbedingungen“). Entfernen lässt es sich später unter Einstellungen › Apps („Windows Assessment and Deployment Kit“).\r\n\r\n" +
-                "Lizenzbedingungen annehmen und installieren?", Ui.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-            await RunJob("USMT installieren", null, "Protokoll USMT installieren.txt", job =>
+            if (MessageBox.Show(FindForm(), Texte.Get(TextId.InstallAdkQuestion), Ui.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            await RunJob(Texte.Both(TextId.TitleInstallUsmt), null, "Protokoll USMT installieren.txt", job =>
             {
                 string work = Usmt.NewWorkFolder();
                 try
                 {
                     Usmt.DownloadAdkSetup(work, job);
-                    job.Phase = "Installieren (nur USMT)";
+                    job.Phase = Texte.Get(TextId.PhaseInstallUsmt);
                     job.SetTotal(0, 0);
                     int code = Usmt.Run(work, "adksetup.exe", "/quiet /norestart /ceip off /features OptionId.UserStateMigrationTool",
                         Path.Combine(work, "kein-fortschritt.log"), job);
                     if (code != 0 && code != 3010)
                     {
-                        job.Error("ADK-Setup: Rückgabewert " + code + ". Das Protokoll von ADK-Setup liegt unter %TEMP%\\adk.");
-                        return "Installation fehlgeschlagen – Einzelheiten im Protokoll.";
+                        job.Error(Texte.Both(TextId.AdkSetupFailed, code));
+                        return Texte.Get(TextId.InstallFailed);
                     }
                     if (!Usmt.AdkInstalled)
                     {
-                        job.Error("ADK-Setup meldet Erfolg, USMT wurde aber nicht gefunden: " + Usmt.AdkPath);
-                        return "USMT wurde nicht gefunden.";
+                        job.Error(Texte.Both(TextId.AdkSetupNoUsmt, Usmt.AdkPath));
+                        return Texte.Get(TextId.UsmtNotFoundShort);
                     }
-                    if (code == 3010) job.Warn("Windows möchte neu starten, um die Installation abzuschließen.");
-                    job.Log("USMT installiert: " + Usmt.AdkPath + " (Version " + Usmt.Version(Usmt.AdkPath) + ")");
-                    return "Fertig: USMT ist installiert.";
+                    if (code == 3010) job.Warn(Texte.Both(TextId.WindowsWantsRestart));
+                    job.Log(Texte.Both(TextId.UsmtInstalledLog, Usmt.AdkPath, Usmt.Version(Usmt.AdkPath)));
+                    return Texte.Get(TextId.UsmtInstalledDone);
                 }
                 finally { Usmt.RemoveWork(work); }
             });
@@ -885,13 +861,13 @@ namespace ProfilPilot
             }
             string tools = _tools;
             string xml = null;
-            bool ok = await RunJob("USMT-Umfang ermitteln", null, "Protokoll USMT Umfang.txt", job =>
+            bool ok = await RunJob(Texte.Both(TextId.TitleScope), null, "Protokoll USMT Umfang.txt", job =>
             {
                 string work = Usmt.PrepareTools(tools, job);
                 try
                 {
                     string file = Path.Combine(work, "Config.xml");
-                    job.Phase = "Programme und Einstellungen ermitteln";
+                    job.Phase = Texte.Get(TextId.PhaseScope);
                     job.SetTotal(0, 0);
                     int code = Usmt.Run(work, "scanstate.exe", Usmt.Quote("/genconfig:" + file) +
                         " " + Usmt.Quote("/i:" + Path.Combine(work, "MigDocs.xml")) +
@@ -899,12 +875,12 @@ namespace ProfilPilot
                         " /v:5 " + Usmt.Quote("/l:" + Path.Combine(work, "GenConfig.log")), Path.Combine(work, "kein-fortschritt.log"), job);
                     if (code != 0 || !File.Exists(file))
                     {
-                        job.Error("ScanState /genconfig: " + Usmt.ExitText(code) + "." + Usmt.ExitHint(code) + " Einzelheiten in GenConfig.log (Schaltfläche „USMT-Protokolle“).");
-                        return "Umfang konnte nicht ermittelt werden – Einzelheiten im Protokoll.";
+                        job.Error(Texte.Both(TextId.GenConfigFailed, Usmt.ExitText(code), Usmt.ExitHint(code)));
+                        return Texte.Get(TextId.ScopeFailed);
                     }
                     xml = SafeIo.ReadText(file, 16 * 1024 * 1024, System.Text.Encoding.UTF8); // ein Öffnen, Grenze beim Lesen
-                    if (xml == null) throw new InvalidDataException("Config.xml ist ungewöhnlich groß.");
-                    return "Umfang ermittelt.";
+                    if (xml == null) throw new MsgException(Texte.Both(TextId.ConfigTooLarge));
+                    return Texte.Get(TextId.ScopeDone);
                 }
                 finally { KeepLogs(work, "Umfang", job); Usmt.RemoveWork(work); }
             });
@@ -913,7 +889,7 @@ namespace ProfilPilot
             try { doc = ConfigDialog.Parse(xml); }
             catch (Exception ex)
             {
-                MessageBox.Show(form, "Die Config.xml von USMT konnte nicht gelesen werden.\r\n\r\n" + ex.Message, Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(form, Texte.Get(TextId.ConfigUnreadable, ex.Message), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             using (var dlg = new ConfigDialog(form, doc))
@@ -927,15 +903,14 @@ namespace ProfilPilot
         /// </summary>
         private static string StageStore(string store, string work, Job job)
         {
-            job.Phase = "Sicherung in einen geschützten Bereich kopieren";
+            job.Phase = Texte.Get(TextId.PhaseStage);
             string mig = Path.Combine(store, @"USMT\USMT.MIG");
             var fi = new FileInfo(mig);
-            if (!fi.Exists) { job.Error("USMT.MIG fehlt."); return null; }
+            if (!fi.Exists) { job.Error(Texte.Both(TextId.MigMissing)); return null; }
             long free = Paths.FreeSpace(work);
             if (free >= 0 && free < fi.Length + 1024L * 1024 * 1024)
             {
-                job.Error("Auf dem Systemlaufwerk ist zu wenig Platz, um die Sicherung vorher in einen geschützten Bereich zu kopieren (" +
-                    Paths.Size(fi.Length) + " nötig, " + Paths.Size(free) + " frei).");
+                job.Error(Texte.Both(TextId.StageNoSpace, Paths.Size(fi.Length), Paths.Size(free)));
                 return null;
             }
             string staged = Path.Combine(work, "Speicher");
@@ -954,7 +929,7 @@ namespace ProfilPilot
                     job.AddBytes(n);
                 }
             }
-            job.Log("Sicherung in den geschützten Arbeitsordner kopiert (" + Paths.Size(fi.Length) + ").");
+            job.Log(Texte.Both(TextId.StagedLog, Paths.Size(fi.Length)));
             return staged;
         }
 
@@ -963,20 +938,20 @@ namespace ProfilPilot
         {
             string file = Path.Combine(store, "Config.xml");
             if (!File.Exists(file)) return null;
-            if (Paths.IsReparse(file)) throw new InvalidDataException("Config.xml im Speicherort ist ungültig.");
+            if (Paths.IsReparse(file)) throw new MsgException(Texte.Both(TextId.StoreConfigInvalid));
             string text = SafeIo.ReadText(file, 16 * 1024 * 1024, System.Text.Encoding.UTF8); // ein Öffnen, Grenze beim Lesen
-            if (text == null) throw new InvalidDataException("Config.xml im Speicherort ist ungültig.");
+            if (text == null) throw new MsgException(Texte.Both(TextId.StoreConfigInvalid));
             var doc = ConfigDialog.Parse(text);
             string copy = Path.Combine(work, "Config.xml");
             ConfigDialog.Save(doc, copy);
-            job.Log("Umfang aus Config.xml: " + ConfigDialog.Deselected(doc) + " Bereich(e) abgewählt.");
+            job.Log(Texte.Both(TextId.ScopeFromConfig, ConfigDialog.Deselected(doc)));
             return copy;
         }
 
         /// <summary>Sicherung prüfen (UsmtUtils /verify). Ergebnis: true, wenn USMT keine Fehler meldet.</summary>
         private static bool Verify(string work, string store, string keyFile, Job job)
         {
-            job.Phase = "Sicherung prüfen";
+            job.Phase = Texte.Get(TextId.PhaseVerify);
             job.SetTotal(0, 0);
             string args = "/verify:summary " + Usmt.Quote(Path.Combine(store, @"USMT\USMT.MIG")) +
                 " " + Usmt.Quote("/l:" + Path.Combine(work, "UsmtUtils-Pruefung.log"));
@@ -984,10 +959,10 @@ namespace ProfilPilot
             int code = Usmt.Run(work, "usmtutils.exe", args, Path.Combine(work, "kein-fortschritt.log"), job);
             if (code != 0)
             {
-                job.Error("Prüfung der Sicherung: " + Usmt.ExitText(code) + "." + Usmt.ExitHint(code) + " Die Sicherung ist möglicherweise beschädigt.");
+                job.Error(Texte.Both(TextId.VerifyFailed, Usmt.ExitText(code), Usmt.ExitHint(code)));
                 return false;
             }
-            job.Log("Sicherung geprüft: keine Fehler.");
+            job.Log(Texte.Both(TextId.VerifyOk));
             return true;
         }
 
@@ -1000,39 +975,34 @@ namespace ProfilPilot
         /// </summary>
         private bool EnoughSpace(string profilePath, string store, bool otherDrives, Job job)
         {
-            job.Phase = "Größe des Profils ermitteln";
+            job.Phase = Texte.Get(TextId.PhaseMeasureProfile);
             long bytes;
             int files, cloud;
             Copier.Measure(profilePath, null, job.Token, out bytes, out files, out cloud);
             long free = Paths.FreeSpace(store);
-            job.Log("Profil: etwa " + Paths.Size(bytes) + " in " + files + " Dateien; frei am Speicherort: " + (free >= 0 ? Paths.Size(free) : "unbekannt") + ".");
+            job.Log(Texte.Both(TextId.ProfileSizeLog, Paths.Size(bytes), files, free >= 0 ? Msg.Raw(Paths.Size(free)) : Texte.Both(TextId.UnknownLower)));
             if (otherDrives)
-                job.Warn("Andere Laufwerke sind einbezogen: Die Sicherung kann deutlich größer werden als das Profil (z. B. Spiele- oder " +
-                    "Datenlaufwerke). Der freie Platz wird nur gegen die Größe des Profils geprüft.");
+                job.Warn(Texte.Both(TextId.OtherDrivesWarn));
             if (free < 0) return true;
             string root = SafeRoot(store);
             bool sameDrive = string.Equals(root, Path.GetPathRoot(profilePath), StringComparison.OrdinalIgnoreCase);
             bool systemDrive = string.Equals(root, Path.GetPathRoot(Environment.SystemDirectory), StringComparison.OrdinalIgnoreCase);
             string hint = sameDrive
-                ? "„Hardlinks verwenden“ einschalten (braucht kaum Platz, nur auf demselben PC) oder einen Speicherort auf einem anderen Laufwerk wählen"
-                : "einen Speicherort mit mehr Platz wählen";
+                ? Texte.Get(TextId.HintHardlinks)
+                : Texte.Get(TextId.HintMoreSpace);
             // Systemlaufwerk: nie so weit füllen, dass Windows selbst der Platz ausgeht – hier keine Rückfrage
             if (systemDrive && free - bytes < SystemReserve)
             {
-                job.Error("Zu wenig Platz auf dem Systemlaufwerk: " + Paths.Size(free) + " frei, das Profil ist etwa " + Paths.Size(bytes) +
-                    " groß. Danach blieben weniger als " + Paths.Size(SystemReserve) + " für Windows.");
-                string stop = "Auf dem Systemlaufwerk sind nur " + Paths.Size(free) + " frei; das Profil ist etwa " + Paths.Size(bytes) + " groß.\r\n\r\n" +
-                    "Danach blieben weniger als " + Paths.Size(SystemReserve) + " für Windows – Profil Pilot sichert so nicht.\r\n\r\nBitte " + hint + ".";
+                job.Error(Texte.Both(TextId.SystemDriveLog, Paths.Size(free), Paths.Size(bytes), Paths.Size(SystemReserve)));
+                string stop = Texte.Get(TextId.SystemDriveStop, Paths.Size(free), Paths.Size(bytes), Paths.Size(SystemReserve), hint);
                 Invoke(new Action(() => MessageBox.Show(FindForm(), stop, Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning)));
                 return false;
             }
             if (free >= bytes + 512L * 1024 * 1024) return true;
-            string text = "Am Speicherort sind nur " + Paths.Size(free) + " frei; das Profil ist etwa " + Paths.Size(bytes) + " groß.\r\n\r\n" +
-                "USMT komprimiert die Daten, oft reicht es trotzdem nicht. Bricht USMT wegen Platzmangel ab, ist die Sicherung unbrauchbar " +
-                "(Profil Pilot löscht sie dann wieder, wenn es den Ordner selbst angelegt hat).\r\n\r\nBesser: " + hint + ".\r\n\r\nTrotzdem sichern?";
+            string text = Texte.Get(TextId.LowSpaceQuestion, Paths.Size(free), Paths.Size(bytes), hint);
             var answer = (DialogResult)Invoke(new Func<DialogResult>(() => MessageBox.Show(FindForm(), text, Ui.AppName,
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2)));
-            if (answer == DialogResult.Yes) { job.Warn("Wenig Platz am Speicherort – trotzdem gesichert."); return true; }
+            if (answer == DialogResult.Yes) { job.Warn(Texte.Both(TextId.LowSpaceContinued)); return true; }
             return false;
         }
 
@@ -1043,8 +1013,7 @@ namespace ProfilPilot
             var profile = _selected;
             if (string.IsNullOrEmpty(profile.Account) || !Usmt.ValidAccount(profile.Account))
             {
-                MessageBox.Show(form, "Das Konto dieses Profils lässt sich nicht auflösen (z. B. weil der PC die alte Domäne nicht mehr erreicht). " +
-                    "Bitte in der alten Domäne sichern.", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(form, Texte.Get(TextId.AccountUnresolvable), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             bool hardlink = _hardlink.Checked;
@@ -1056,13 +1025,12 @@ namespace ProfilPilot
                 password = _password.Text;
                 if (!ValidPassword(password))
                 {
-                    MessageBox.Show(form, "Das Kennwort muss 8 bis 256 Zeichen lang sein: Buchstaben ohne Umlaute, Ziffern und Sonderzeichen, " +
-                        "keine Leerzeichen und keine Anführungszeichen.", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(form, Texte.Get(TextId.PasswordRules), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
                 if (password != _password2.Text)
                 {
-                    MessageBox.Show(form, "Die beiden Kennwörter stimmen nicht überein.", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(form, Texte.Get(TextId.PasswordsDiffer), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
             }
@@ -1071,12 +1039,12 @@ namespace ProfilPilot
             if (store == null) return;
             if (Paths.IsInside(store, profile.Path))
             {
-                MessageBox.Show(form, "Der Speicherort darf nicht im Profil liegen, das gesichert wird.", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(form, Texte.Get(TextId.StoreInProfile), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             if (hardlink && !string.Equals(SafeRoot(store), Path.GetPathRoot(profile.Path), StringComparison.OrdinalIgnoreCase))
             {
-                MessageBox.Show(form, "Hardlinks gehen nur auf dem Laufwerk des Profils (" + Path.GetPathRoot(profile.Path).TrimEnd('\\') + ").", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(form, Texte.Get(TextId.HardlinksSameDriveShort, Path.GetPathRoot(profile.Path).TrimEnd('\\')), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             // nie überschreiben: Scheitert ScanState mittendrin, wäre die alte Sicherung unbrauchbar
@@ -1088,56 +1056,51 @@ namespace ProfilPilot
                 {
                     // eine Sicherung von Profil Pilot: „Sicherung löschen“ anbieten (mit allen Prüfungen von „Speicher löschen“),
                     // danach gleich weiter mit dem Sichern
-                    string what = "Profil " + (old.Account.Length > 0 ? old.Account : "unbekannt") + ", " + old.Date.ToString("dd.MM.yyyy HH:mm") +
-                        (old.Complete ? "" : ", nicht abgeschlossen") + (oldHardlink ? ", Hardlinks" : "");
-                    if (!MessageBox.Confirm(form, "In „" + store + "“ liegt schon eine USMT-Sicherung (" + what + ").\r\n\r\n" +
-                        "Profil Pilot überschreibt keine vorhandene Sicherung – scheitert die neue, wäre sonst auch die alte verloren. " +
-                        "Die alte Sicherung lässt sich hier löschen; danach geht es direkt mit dem Sichern weiter.",
-                        MessageBoxIcon.Warning, "Sicherung löschen", false)) return;
+                    string what = Texte.Get(TextId.OldBackupWhat, old.Account.Length > 0 ? old.Account : Texte.Get(TextId.UnknownLower), Texte.DateTimeText(old.Date)) +
+                        (old.Complete ? "" : Texte.Get(TextId.NotFinishedSuffix)) + (oldHardlink ? Texte.Get(TextId.HardlinksSuffix) : "");
+                    if (!MessageBox.Confirm(form, Texte.Get(TextId.OldBackupQuestion, store, what),
+                        MessageBoxIcon.Warning, Texte.Get(TextId.DeleteBackup), false)) return;
                     if (!await CleanAsync(store, true)) return;
                     if (Directory.Exists(store) && Directory.EnumerateFileSystemEntries(store).Any())
                     {
-                        MessageBox.Show(form, "In „" + store + "“ liegen noch weitere Inhalte. Bitte einen neuen Ordner angeben.", Ui.AppName,
+                        MessageBox.Show(form, Texte.Get(TextId.MoreContentLeft, store), Ui.AppName,
                             MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         return;
                     }
                     await ScanAsync(); // von vorn: Speicherort neu anlegen und alle Prüfungen
                     return;
                 }
-                MessageBox.Show(form, "In „" + store + "“ liegt schon etwas" + (Directory.Exists(Path.Combine(store, "USMT")) ? " (eine USMT-Sicherung)" : "") + ".\r\n\r\n" +
-                    "Profil Pilot überschreibt keine vorhandenen Inhalte – scheitert die neue Sicherung, wäre sonst auch die alte verloren. " +
-                    "Bitte einen neuen Ordner angeben (Profil Pilot legt ihn an) oder die alte Sicherung erst mit „Speicher löschen“ entfernen.",
+                MessageBox.Show(form, Texte.Get(TextId.StoreNotEmpty, store, Directory.Exists(Path.Combine(store, "USMT")) ? Texte.Get(TextId.AUsmtBackup) : ""),
                     Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-            if (MessageBox.Show(form, "USMT sichert jetzt das Profil von " + profile.Account + ".\r\n\r\nBitte vorher alle Programme dieses Benutzers schließen (Outlook, Browser, Office).\r\n\r\nStarten?",
+            if (MessageBox.Show(form, Texte.Get(TextId.ScanQuestion, profile.Account),
                 Ui.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             // laufende Programme dieses Kontos (Edge oft unsichtbar im Hintergrund): Dateien wären sonst gesperrt
-            string appNote = await CloseUserApps(profile.Sid, profile.Account);
+            Msg appNote = await CloseUserApps(profile.Sid, profile.Account);
             if (appNote == null) return;
 
             // eigener Ordner nur für USMT: von Profil Pilot frisch angelegt (leer ist er ohnehin, siehe oben)
             bool fresh = Paths.Same(_createdStore, store);
             string tools = _tools;
-            bool ok = await RunJob("USMT sichern", null, "Protokoll USMT Sichern.txt", job => Guarded(store, job, "Nicht gesichert", () =>
+            bool ok = await RunJob(Texte.Both(TextId.TitleScan), null, "Protokoll USMT Sichern.txt", job => Guarded(store, job, Texte.Get(TextId.NotBackedUpWord), () =>
             {
                 // nach dem Sperren erneut: Der Speicherort muss leer und geschützt sein
                 if (Directory.EnumerateFileSystemEntries(store).Any())
                 {
-                    job.Error("„" + store + "“ ist nicht mehr leer.");
-                    return "Nicht gesichert: Profil Pilot überschreibt keine vorhandenen Inhalte. Bitte einen neuen Ordner angeben.";
+                    job.Error(Texte.Both(TextId.NoLongerEmpty, store));
+                    return Texte.Get(TextId.NotBackedUpNotEmpty);
                 }
                 if (Protect.HasAcl(store) && !Protect.IsProtected(store))
                 {
-                    job.Error("„" + store + "“ ist nicht geschützt.");
-                    return "Nicht gesichert: Der Speicherort ist nicht geschützt. Bitte einen neuen Ordner angeben.";
+                    job.Error(Texte.Both(TextId.NotProtected, store));
+                    return Texte.Get(TextId.NotBackedUpNotProtected);
                 }
-                if (!hardlink && !EnoughSpace(profile.Path, store, otherDrives, job)) return "Nicht gesichert: zu wenig Platz am Speicherort.";
-                if (appNote.Length > 0) job.Log(appNote);
+                if (!hardlink && !EnoughSpace(profile.Path, store, otherDrives, job)) return Texte.Get(TextId.NotBackedUpNoSpace);
+                if (appNote.De.Length > 0) job.Log(appNote);
                 bool created = fresh;
                 if (hardlink && !created)
-                    job.Log("Hinweis: Diesen Hardlink-Speicher wird Profil Pilot später nicht automatisch löschen (den leeren Ordner hat nicht " +
-                        "Profil Pilot angelegt). Für einen automatisch löschbaren Speicher einen Ordner angeben, den es noch nicht gibt.");
+                    job.Log(Texte.Both(TextId.HardlinkNotAutoDelete));
                 // erst alles bereitstellen, was scheitern kann (Werkzeuge, Schlüsseldatei, Config.xml im Arbeitsordner) – am
                 // vorhandenen Speicher ändert sich bis dahin nichts
                 string work = Usmt.PrepareTools(tools, job);
@@ -1183,16 +1146,15 @@ namespace ProfilPilot
                         .Select(x => x.Name).ToList();
                     if (unexpected.Count > 0)
                     {
-                        job.Error("Im Speicherort ist inzwischen etwas hinzugekommen (z. B. „" + unexpected[0] + "“).");
-                        return "Nicht gesichert: Profil Pilot überschreibt keine vorhandenen Inhalte. Bitte einen neuen Ordner angeben.";
+                        job.Error(Texte.Both(TextId.SomethingAdded, unexpected[0]));
+                        return Texte.Get(TextId.NotBackedUpNotEmpty);
                     }
                     // unmittelbar vor dem Start noch einmal: Läuft inzwischen wieder etwas (z. B. Edge-Autostart)?
                     var again = AppCheck.Find(profile.Sid);
                     try
                     {
                         if (again.Count > 0)
-                            job.Warn("Inzwischen laufen wieder Programme von " + profile.Account + ": " + AppCheck.Describe(again) +
-                                ". Deren gesperrte Dateien fehlen dann in der Sicherung (siehe Fehlerbericht).");
+                            job.Warn(Texte.Both(TextId.AppsAgain, profile.Account, AppCheck.Describe(again)));
                     }
                     finally { AppCheck.Release(again); }
                     job.Phase = "ScanState";
@@ -1200,26 +1162,25 @@ namespace ProfilPilot
                     int code = Usmt.Run(work, "scanstate.exe", args, Path.Combine(work, "ScanState-Fortschritt.log"), job);
                     if (code == 0 || code == Usmt.ErrorsSkipped) removeOnFailure = false;
                     if (code == Usmt.ErrorsSkipped)
-                        job.Warn("ScanState: " + Usmt.ExitText(code) + ". Diese Dateien oder Einstellungen fehlen in der Sicherung – Einzelheiten in Fehlerbericht.txt und ScanState.log (Schaltfläche „USMT-Protokolle“).");
+                        job.Warn(Texte.Both(TextId.ScanSkipped, Usmt.ExitText(code)));
                     else if (code != 0)
                     {
-                        job.Error("ScanState: " + Usmt.ExitText(code) + "." + Usmt.ExitHint(code) + " Einzelheiten in Fehlerbericht.txt und ScanState.log (Schaltfläche „USMT-Protokolle“).");
-                        return "Sichern fehlgeschlagen (" + Usmt.ExitText(code) + ") – Einzelheiten im Protokoll.";
+                        job.Error(Texte.Both(TextId.ScanFailedLog, Usmt.ExitText(code), Usmt.ExitHint(code)));
+                        return Texte.Get(TextId.ScanFailed, Usmt.ExitText(code));
                     }
-                    if (!hardlink && !Verify(work, store, keyFile, job)) return "Gesichert, aber die Prüfung meldet Fehler – Einzelheiten im Protokoll.";
+                    if (!hardlink && !Verify(work, store, keyFile, job)) return Texte.Get(TextId.ScanVerifyErrors);
                     if (hardlink)
                     {
                         // Bestand festhalten: Beim Löschen darf im Speicher nichts liegen, was USMT nicht angelegt hat
                         List<string> single;
                         var entries = StockOf(store, out single);
                         Usmt.WriteNew(stock, new System.Text.UTF8Encoding(false).GetBytes(string.Join("\r\n", entries) + "\r\n"));
-                        job.Log("Bestand des Speichers festgehalten: " + Paths.Count(entries.Count, "Eintrag", "Einträge") + ".");
+                        job.Log(Texte.Both(TextId.StockRecorded, Paths.Count(entries.Count, TextId.EntryOne, TextId.EntryMany)));
                     }
                     info.Complete = true;
                     info.Save(store);
-                    job.Log("Fertig. Speicherort: " + store);
-                    return "Fertig: Profil von " + profile.Account + " gesichert" + (code == Usmt.ErrorsSkipped ? " (einzelne Fehler übersprungen, siehe Protokoll)" : "") +
-                        ". Jetzt den PC in die neue Domäne aufnehmen und Schritt 2 ausführen.";
+                    job.Log(Texte.Both(TextId.DoneStore, store));
+                    return Texte.Get(TextId.ScanDone, profile.Account, code == Usmt.ErrorsSkipped ? Texte.Get(TextId.SomeErrorsSkipped) : "");
                 }
                 finally
                 {
@@ -1240,47 +1201,44 @@ namespace ProfilPilot
             if (store == null) return;
             if (!Directory.Exists(Path.Combine(store, "USMT")) || Paths.IsReparse(Path.Combine(store, "USMT")))
             {
-                MessageBox.Show(form, "In diesem Ordner liegt keine USMT-Sicherung (Unterordner „USMT“ fehlt).", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(form, Texte.Get(TextId.NoUsmtBackupHere), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             var info = UsmtInfo.Load(store);
             string oldAcc = _oldAccount.Text.Trim(), newAcc = _newAccount.Text.Trim();
             if (!Usmt.ValidAccount(oldAcc))
             {
-                MessageBox.Show(form, "Bitte das alte Konto als DOMÄNE\\Benutzer eintragen (so, wie es beim Sichern hieß).", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(form, Texte.Get(TextId.EnterOldAccount), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             string sid = CheckAccount(false);
             if (sid == null) { CheckAccount(true); return; }
             if (string.Equals(sid, CurrentUser.Sid, StringComparison.OrdinalIgnoreCase))
             {
-                MessageBox.Show(form, "Das neue Konto ist das Konto, mit dem Profil Pilot gerade läuft. Bitte mit einem anderen Administratorkonto anmelden " +
-                    "(z. B. dem lokalen Administrator) und dann wiederherstellen.", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(form, Texte.Get(TextId.NewAccountIsCurrent), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             if (Usmt.IsLoaded(sid))
             {
-                MessageBox.Show(form, newAcc + " ist gerade angemeldet. Bitte abmelden (oder den PC neu starten) und dann wiederherstellen.", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(form, Texte.Get(TextId.NewAccountSignedIn, newAcc), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-            if (info != null && !info.Complete && MessageBox.Show(form, "Die Sicherung wurde nicht abgeschlossen.\r\n\r\nTrotzdem wiederherstellen?", Ui.AppName,
+            if (info != null && !info.Complete && MessageBox.Show(form, Texte.Get(TextId.NotFinishedQuestion), Ui.AppName,
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-            if (Usmt.HasProfile(sid) && MessageBox.Show(form, newAcc + " hat auf diesem PC schon ein Profil. USMT führt die Daten mit dem vorhandenen Profil zusammen; " +
-                "Einstellungen und gleichnamige Dateien können dabei überschrieben werden.\r\n\r\nTrotzdem fortfahren?", Ui.AppName,
+            if (Usmt.HasProfile(sid) && MessageBox.Show(form, Texte.Get(TextId.HasProfileQuestion, newAcc), Ui.AppName,
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             bool hardlink = !File.Exists(Path.Combine(store, @"USMT\USMT.MIG"));
             bool encrypted = info != null && info.Encrypted && !hardlink;
             string password = encrypted ? _loadPassword.Text : null;
             if (encrypted && !ValidPassword(password))
             {
-                MessageBox.Show(form, "Die Sicherung ist verschlüsselt. Bitte das Kennwort eintragen.", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(form, Texte.Get(TextId.EnterPasswordEncrypted), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-            if (MessageBox.Show(form, "USMT überträgt jetzt das Profil\r\nvon " + oldAcc + "\r\nauf " + newAcc + (hardlink ? " (mit Hardlinks)" : "") +
-                ".\r\n\r\nStarten?", Ui.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            if (MessageBox.Show(form, Texte.Get(TextId.LoadQuestion, oldAcc, newAcc, hardlink ? Texte.Get(TextId.WithHardlinksParen) : ""), Ui.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
 
             string tools = _tools;
-            await RunJob("USMT wiederherstellen", null, "Protokoll USMT Wiederherstellen.txt", job => Guarded(store, job, "Nicht wiederhergestellt", () =>
+            await RunJob(Texte.Both(TextId.TitleLoad), null, "Protokoll USMT Wiederherstellen.txt", job => Guarded(store, job, Texte.Get(TextId.NotRestoredWord), () =>
             {
                 // nur geschützte Eingaben: auf NTFS/ReFS muss der ganze Speicher geschützt sein (bei Hardlinks gelten die
                 // Nutzdateien mit mehreren Verknüpfungen als Daten des alten Profils); ohne Rechteverwaltung wird die
@@ -1288,28 +1246,28 @@ namespace ProfilPilot
                 bool acl = Protect.HasAcl(store);
                 if (acl)
                 {
-                    job.Phase = "Speicherort prüfen";
-                    string problem = Protect.TreeProblem(store, hardlink && info != null && info.Hardlink, job.Token);
+                    job.Phase = Texte.Get(TextId.PhaseCheckStore);
+                    Msg problem = Protect.TreeProblem(store, hardlink && info != null && info.Hardlink, job.Token);
                     if (problem != null)
                     {
                         job.Error(problem);
-                        return "Nicht wiederhergestellt: Der Speicherort ist nicht durchgehend geschützt – Einzelheiten im Protokoll.";
+                        return Texte.Get(TextId.NotRestoredNotProtected);
                     }
                 }
                 else if (hardlink)
                 {
-                    job.Error("Eine Sicherung mit Hardlinks kann nicht auf einem Datenträger ohne Rechteverwaltung liegen.");
-                    return "Nicht wiederhergestellt: Sicherung unvollständig.";
+                    job.Error(Texte.Both(TextId.HardlinkNoAcl));
+                    return Texte.Get(TextId.NotRestoredIncomplete);
                 }
                 string work = Usmt.PrepareTools(tools, job);
                 try
                 {
                     string keyFile = encrypted ? WriteKeyFile(work, password) : null;
                     string useStore = acl ? store : StageStore(store, work, job);
-                    if (useStore == null) return "Nicht wiederhergestellt – Einzelheiten im Protokoll.";
+                    if (useStore == null) return Texte.Get(TextId.NotRestoredDetails);
                     if ((keyFile != null || !acl) && !Verify(work, useStore, keyFile, job))
-                        return encrypted ? "Nicht wiederhergestellt: Kennwort falsch oder Sicherung beschädigt – Einzelheiten im Protokoll."
-                                         : "Nicht wiederhergestellt: Sicherung beschädigt – Einzelheiten im Protokoll.";
+                        return encrypted ? Texte.Get(TextId.NotRestoredPassword)
+                                         : Texte.Get(TextId.NotRestoredDamaged);
                     string configFile = StoreConfig(store, work, job);
                     string args = Usmt.Quote(useStore) +
                         " " + Usmt.Quote("/i:" + Path.Combine(work, "MigDocs.xml")) +
@@ -1324,15 +1282,14 @@ namespace ProfilPilot
                     job.Phase = "LoadState";
                     int code = Usmt.Run(work, "loadstate.exe", args, Path.Combine(work, "LoadState-Fortschritt.log"), job);
                     if (code == Usmt.ErrorsSkipped)
-                        job.Warn("LoadState: " + Usmt.ExitText(code) + ". Diese Dateien oder Einstellungen wurden nicht übernommen – Einzelheiten in Fehlerbericht.txt und LoadState.log (Schaltfläche „USMT-Protokolle“).");
+                        job.Warn(Texte.Both(TextId.LoadSkipped, Usmt.ExitText(code)));
                     else if (code != 0)
                     {
-                        job.Error("LoadState: " + Usmt.ExitText(code) + "." + Usmt.ExitHint(code) + " Einzelheiten in Fehlerbericht.txt und LoadState.log (Schaltfläche „USMT-Protokolle“).");
-                        return "Wiederherstellen fehlgeschlagen (" + Usmt.ExitText(code) + ") – Einzelheiten im Protokoll.";
+                        job.Error(Texte.Both(TextId.LoadFailedLog, Usmt.ExitText(code), Usmt.ExitHint(code)));
+                        return Texte.Get(TextId.LoadFailed, Usmt.ExitText(code));
                     }
-                    job.Log("Fertig.");
-                    return "Fertig: " + newAcc + " kann sich jetzt anmelden" + (code == Usmt.ErrorsSkipped ? " (einzelne Fehler übersprungen, siehe Protokoll)" : "") +
-                        ". Danach prüfen und Schritt 3 (Aufräumen) ausführen.";
+                    job.Log(Texte.Both(TextId.LogDone));
+                    return Texte.Get(TextId.LoadDone, newAcc, code == Usmt.ErrorsSkipped ? Texte.Get(TextId.SomeErrorsSkipped) : "");
                 }
                 finally { KeepLogs(work, "Wiederherstellen", job); Usmt.RemoveWork(work); }
             }));
@@ -1397,7 +1354,7 @@ namespace ProfilPilot
                     }
                     string id;
                     uint total;
-                    if (!Protect.FileId(e.FullName, out id, out total)) throw new IOException("Kennung von „" + e.FullName + "“ nicht lesbar.");
+                    if (!Protect.FileId(e.FullName, out id, out total)) throw new MsgException(Texte.Both(TextId.FileIdUnreadable, e.FullName));
                     list.Add(rel + "|" + id);
                     links[id] = total;
                     int n;
@@ -1465,7 +1422,7 @@ namespace ProfilPilot
         /// liegt nichts, was nicht genau so (Pfad und Dateikennung) im beim Sichern festgehaltenen Bestand steht, und jede
         /// Nutzdatei hat noch eine weitere Verknüpfung (im Profil). Ergebnis: Grund oder null.
         /// </summary>
-        private static string HardlinkOwned(string store)
+        private static Msg HardlinkOwned(string store)
         {
             List<string> snap;
             return HardlinkOwned(store, out snap);
@@ -1475,24 +1432,23 @@ namespace ProfilPilot
         /// Wie oben; snap = Löschbestand (Snapshot) aus demselben Durchlauf – so werten Bestandsvergleich und Prüfung der
         /// Verknüpfungen außerhalb des Speichers genau denselben Stand aus.
         /// </summary>
-        private static string HardlinkOwned(string store, out List<string> snap)
+        private static Msg HardlinkOwned(string store, out List<string> snap)
         {
             snap = null;
             var info = UsmtInfo.Load(store);
             if (info == null || !info.Created)
-                return "Den Speicherort hat nicht Profil Pilot als eigenen Ordner nur für USMT angelegt.";
+                return Texte.Both(TextId.NotOwnStore);
             var stock = ReadStock(store);
-            if (stock == null) return "Der beim Sichern festgehaltene Bestand (" + Usmt.StockFile + ") fehlt oder ist ungültig.";
+            if (stock == null) return Texte.Both(TextId.StockMissing, Usmt.StockFile);
             List<string> single;
             var now = StockOf(store, out single);
             snap = Snapshot(store, now);
             var extra = now.Where(x => !stock.Contains(x)).ToList();
             if (extra.Count > 0)
-                return "Im Speicher liegen " + Paths.Count(extra.Count, "Eintrag", "Einträge") + ", die USMT beim Sichern nicht so angelegt hat (z. B. „" +
-                    extra[0].Split('|')[0] + "“, neu oder ausgetauscht).";
+                return Texte.Both(TextId.ExtraInStore, Paths.Count(extra.Count, TextId.EntryOne, TextId.EntryMany), extra[0].Split('|')[0]);
             if (single.Count > 0)
-                return Paths.Count(single.Count, "Datei", "Dateien") + " im Speicher " + (single.Count == 1 ? "hat" : "haben") + " keine weitere Verknüpfung mehr " +
-                    "außerhalb des Speichers (z. B. „" + single[0] + "“, etwa im Profil gelöscht); UsmtUtils würde " + (single.Count == 1 ? "ihren" : "deren") + " Inhalt endgültig löschen.";
+                return single.Count == 1 ? Texte.Both(TextId.SingleLinkOne, Paths.Count(single.Count, TextId.File, TextId.Files), single[0])
+                                         : Texte.Both(TextId.SingleLinkMany, Paths.Count(single.Count, TextId.File, TextId.Files), single[0]);
             return null;
         }
 
@@ -1501,19 +1457,19 @@ namespace ProfilPilot
         /// zusammenpassen: Ordner „USMT“ vorhanden, und USMT.MIG genau dann, wenn die Angaben keinen Hardlink-Speicher nennen.
         /// Ergebnis: Grund oder null; hardlink = Art des Speichers.
         /// </summary>
-        private static string StoreShape(string store, out bool hardlink)
+        private static Msg StoreShape(string store, out bool hardlink)
         {
             hardlink = false;
             var info = UsmtInfo.Load(store);
             string usmt = Path.Combine(store, "USMT");
-            if (info == null) return "Die Angaben von Profil Pilot (" + Usmt.InfoFile + ") fehlen.";
-            if (!Directory.Exists(usmt) || Paths.IsReparse(usmt)) return "Der Unterordner „USMT“ fehlt.";
+            if (info == null) return Texte.Both(TextId.InfoMissing, Usmt.InfoFile);
+            if (!Directory.Exists(usmt) || Paths.IsReparse(usmt)) return Texte.Both(TextId.UsmtSubfolderMissing);
             hardlink = !File.Exists(Path.Combine(usmt, "USMT.MIG"));
             if (hardlink != info.Hardlink)
-                return info.Hardlink ? "Laut Angaben ein Hardlink-Speicher, es liegt aber eine komprimierte Sicherung (USMT.MIG) darin."
-                                     : "Laut Angaben eine komprimierte Sicherung, USMT.MIG fehlt aber.";
+                return info.Hardlink ? Texte.Both(TextId.ShapeHardlinkButMig)
+                                     : Texte.Both(TextId.ShapeMigMissing);
             if (hardlink && (!Directory.Exists(Path.Combine(usmt, "File")) || Paths.IsReparse(Path.Combine(usmt, "File"))))
-                return "Im Hardlink-Speicher fehlt der Datenbereich (USMT\\File).";
+                return Texte.Both(TextId.ShapeNoPayload);
             return null;
         }
 
@@ -1530,16 +1486,14 @@ namespace ProfilPilot
             if (Protect.HasAcl(store) && !Protect.IsProtected(store))
             {
                 // mit Administratorrechten in einem Ordner löschen, den andere ändern können, wäre angreifbar (Umleitungen)
-                MessageBox.Show(form, "Diesen Ordner können auch normale Benutzer ändern. Profil Pilot löscht ihn deshalb nicht mit Administratorrechten.\r\n\r\n" +
-                    "Bitte den Ordner im Explorer selbst löschen.", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(form, Texte.Get(TextId.NoDeleteUnprotected), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
             bool hardlink;
-            string shape = StoreShape(store, out hardlink);
+            Msg shape = StoreShape(store, out hardlink);
             if (shape != null)
             {
-                MessageBox.Show(form, "„" + store + "“ ist keine vollständige USMT-Sicherung von Profil Pilot:\r\n" + shape + "\r\n\r\n" +
-                    "Profil Pilot löscht den Ordner deshalb nicht. Bitte den Inhalt prüfen und den Ordner bei Bedarf selbst löschen.",
+                MessageBox.Show(form, Texte.Get(TextId.NotCompleteBackup, store, shape),
                     Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
@@ -1547,14 +1501,12 @@ namespace ProfilPilot
             if (hardlink && foreign.Count > 0)
             {
                 // UsmtUtils /rd löscht immer den ganzen Ordner
-                MessageBox.Show(form, "Im Speicherort liegen außer der Sicherung noch " + Paths.Count(foreign.Count, "weiterer Eintrag", "weitere Einträge") +
-                    " (z. B. „" + foreign[0] + "“).\r\n\r\nEinen Hardlink-Speicher kann Profil Pilot nur als Ganzes löschen. Bitte diese Einträge erst " +
-                    "an einen anderen Ort verschieben.", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(form, Texte.Get(TextId.ForeignInHardlink, Paths.Count(foreign.Count, TextId.MoreEntryOne, TextId.MoreEntryMany), foreign[0]), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
             // konkreten Löschbestand erfassen; nach dem Sperren muss genau dieser Bestand noch vorliegen
             List<string> snapshot;
-            string owned = null;
+            Msg owned = null;
             Cursor = Cursors.WaitCursor;
             try
             {
@@ -1566,14 +1518,13 @@ namespace ProfilPilot
             }
             catch (Exception ex)
             {
-                MessageBox.Show(form, "Der Inhalt des Speichers lässt sich nicht ermitteln: " + ex.Message, Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(form, Texte.Get(TextId.StoreContentUnknown, ex.Message), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
             finally { Cursor = Cursors.Default; }
             if (owned != null)
             {
-                MessageBox.Show(form, "Diesen Hardlink-Speicher löscht Profil Pilot nicht automatisch:\r\n" + owned + "\r\n\r\n" +
-                    "UsmtUtils würde alles darin löschen. Bitte den Inhalt prüfen und den Speicher bei Bedarf selbst mit „usmtutils /rd“ entfernen.",
+                MessageBox.Show(form, Texte.Get(TextId.HardlinkNotOwned, owned),
                     Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
@@ -1582,36 +1533,33 @@ namespace ProfilPilot
             {
                 int files = snapshot.Count(x => x.StartsWith(@"USMT\", StringComparison.OrdinalIgnoreCase) && !x.EndsWith("\\"));
                 int dirs = snapshot.Count(x => x.StartsWith(@"USMT\", StringComparison.OrdinalIgnoreCase) && x.EndsWith("\\"));
-                question = "Der Hardlink-Speicher „" + store + "“ wird als Ganzes gelöscht (UsmtUtils):\r\n" +
-                    Paths.Count(files, "Datei", "Dateien") + " in " + Paths.Count(dirs, "Ordner", "Ordnern") + ", alle beim Sichern von USMT angelegt.\r\n\r\n" +
-                    "Die Dateien selbst bleiben im Profil erhalten; gelöscht werden nur die Verweise im Speicher.";
+                question = Texte.Get(TextId.DeleteHardlinkQuestion, store, Paths.Count(files, TextId.File, TextId.Files), Paths.Count(dirs, TextId.FolderOne, TextId.FolderMany));
             }
             else
             {
-                question = "Die USMT-Sicherung in „" + store + "“ wird gelöscht (USMT\\USMT.MIG, Angaben, Config.xml)." +
-                    (foreign.Count > 0 ? "\r\n\r\n" + Paths.Count(foreign.Count, "Weiterer Eintrag", "Weitere Einträge") + " (z. B. „" + foreign[0] + "“) " +
-                        (foreign.Count == 1 ? "bleibt" : "bleiben") + " erhalten, und mit " + (foreign.Count == 1 ? "ihm" : "ihnen") + " die Ordner, in denen sie liegen." : "");
+                question = Texte.Get(TextId.DeleteMigQuestion, store) +
+                    (foreign.Count == 0 ? "" : foreign.Count == 1
+                        ? Texte.Get(TextId.ForeignKeptOne, Paths.Count(foreign.Count, TextId.MoreEntryOneCap, TextId.MoreEntryManyCap), foreign[0])
+                        : Texte.Get(TextId.ForeignKeptMany, Paths.Count(foreign.Count, TextId.MoreEntryOneCap, TextId.MoreEntryManyCap), foreign[0]));
             }
-            if (MessageBox.Show(form, question + (beforeBackup ? "\r\n\r\nDanach startet die neue Sicherung." :
-                "\r\n\r\nErst löschen, wenn sich das neue Konto angemeldet hat und alle Daten da sind.") + "\r\n\r\nJetzt löschen?",
+            if (MessageBox.Show(form, question + (beforeBackup ? Texte.Get(TextId.ThenNewBackup) : Texte.Get(TextId.DeleteOnlyWhen)) + Texte.Get(TextId.DeleteNow),
                 Ui.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return false;
             string tools = _tools;
-            bool ok = await RunJob("USMT-Speicher löschen", null, "Protokoll USMT Aufraeumen.txt", job => Guarded(store, job, "Nicht gelöscht", () =>
+            bool ok = await RunJob(Texte.Both(TextId.TitleClean), null, "Protokoll USMT Aufraeumen.txt", job => Guarded(store, job, Texte.Get(TextId.NotDeletedWord), () =>
             {
                 // nach dem Sperren erneut: Aufbau, fremde Inhalte und der ganze Baum (Rechte, keine Verknüpfungen)
                 bool now;
-                string problem = StoreShape(store, out now);
-                if (problem == null && now != hardlink) problem = "Die Sicherung hat sich seit der Rückfrage geändert.";
+                Msg problem = StoreShape(store, out now);
+                if (problem == null && now != hardlink) problem = Texte.Both(TextId.BackupChanged);
                 if (problem == null && hardlink) problem = HardlinkOwned(store);
                 if (problem == null && !Snapshot(store, hardlink).SequenceEqual(snapshot, StringComparer.Ordinal))
-                    problem = "Der Inhalt des Speichers hat sich seit der Rückfrage geändert. Bitte „Speicher löschen“ erneut wählen – " +
-                        "Profil Pilot zeigt dann den aktuellen Umfang zur Bestätigung.";
+                    problem = Texte.Both(TextId.StoreChangedAgain);
                 if (problem == null && Protect.HasAcl(store))
                 {
-                    job.Phase = "Speicherort prüfen";
+                    job.Phase = Texte.Get(TextId.PhaseCheckStore);
                     problem = Protect.TreeProblem(store, hardlink, job.Token);
                 }
-                if (problem != null) { job.Error(problem); return "Nicht gelöscht – Einzelheiten im Protokoll."; }
+                if (problem != null) { job.Error(problem); return Texte.Get(TextId.NotDeletedDetails); }
                 if (hardlink)
                 {
                     string work = Usmt.PrepareTools(tools, job, false); // nur usmtutils, keine Regeldateien
@@ -1619,36 +1567,36 @@ namespace ProfilPilot
                     {
                         // Bestand und Verknüpfungen im Profil unmittelbar vor dem Löschen noch einmal (nach der langen Baumprüfung
                         // und dem Bereitstellen von USMT): Fällt bis hierher eine Verknüpfung im Profil weg, bricht Profil Pilot ab
-                        job.Phase = "Bestand prüfen";
+                        job.Phase = Texte.Get(TextId.PhaseCheckStock);
                         List<string> snap;
-                        string last = HardlinkOwned(store, out snap);
+                        Msg last = HardlinkOwned(store, out snap);
                         if (last == null && !snap.SequenceEqual(snapshot, StringComparer.Ordinal))
-                            last = "Der Inhalt des Speichers hat sich seit der Rückfrage geändert.";
-                        if (last != null) { job.Error(last); return "Nicht gelöscht – Einzelheiten im Protokoll."; }
+                            last = Texte.Both(TextId.StoreChanged);
+                        if (last != null) { job.Error(last); return Texte.Get(TextId.NotDeletedDetails); }
                         int code = Usmt.Run(work, "usmtutils.exe", "/rd " + Usmt.Quote(store) + " /y", Path.Combine(work, "kein-fortschritt.log"), job);
-                        if (code != 0) { job.Error("UsmtUtils: " + Usmt.ExitText(code) + "." + Usmt.ExitHint(code)); return "Löschen fehlgeschlagen – Einzelheiten im Protokoll."; }
+                        if (code != 0) { job.Error(Texte.Both(TextId.UsmtUtilsFailed, Usmt.ExitText(code), Usmt.ExitHint(code))); return Texte.Get(TextId.DeleteFailed); }
                     }
                     finally { KeepLogs(work, "Aufraeumen", job); Usmt.RemoveWork(work); }
-                    job.Log("Gelöscht: " + store);
-                    return "Speicher gelöscht.";
+                    job.Log(Texte.Both(TextId.Deleted, store));
+                    return Texte.Get(TextId.StoreDeleted);
                 }
                 // komprimierte Sicherung: nur die bekannten Dateien löschen, Ordner nur, wenn sie danach leer sind
-                job.Phase = "Löschen";
+                job.Phase = Texte.Get(TextId.PhaseDelete);
                 string usmt = Path.Combine(store, "USMT");
                 DeleteKnown(Path.Combine(usmt, "USMT.MIG"), job);
-                if (!Directory.EnumerateFileSystemEntries(usmt).Any()) { Directory.Delete(usmt, false); job.Log("Leeren Ordner gelöscht: " + usmt); }
+                if (!Directory.EnumerateFileSystemEntries(usmt).Any()) { Directory.Delete(usmt, false); job.Log(Texte.Both(TextId.EmptyFolderDeleted, usmt)); }
                 foreach (var e in new DirectoryInfo(store).EnumerateFileSystemInfos()
                     .Where(x => (x.Attributes & FileAttributes.Directory) == 0 && OwnEntry(x)).ToList())
                     DeleteKnown(e.FullName, job);
                 var rest = Foreign(store, false);
                 if (rest.Count > 0)
                 {
-                    job.Log("Weitere Einträge bleiben erhalten, deshalb bleiben auch ihre Ordner: " + string.Join(", ", rest.Take(10)) + (rest.Count > 10 ? " …" : ""));
-                    return "Sicherung gelöscht; weitere Inhalte und ihre Ordner bleiben erhalten.";
+                    job.Log(Texte.Both(TextId.FoldersKept, string.Join(", ", rest.Take(10)) + (rest.Count > 10 ? " …" : "")));
+                    return Texte.Get(TextId.BackupDeletedRestKept);
                 }
                 Directory.Delete(store, false);
-                job.Log("Leeren Ordner gelöscht: " + store);
-                return "Speicher gelöscht.";
+                job.Log(Texte.Both(TextId.EmptyFolderDeleted, store));
+                return Texte.Get(TextId.StoreDeleted);
             }));
             if (ok && (!beforeBackup || Paths.Same(_loadStore.Text.Trim(), store))) { _loadStore.Text = Directory.Exists(store) ? store : ""; ReadStore(); }
             return ok;
@@ -1665,7 +1613,7 @@ namespace ProfilPilot
             try
             {
                 if (!Directory.Exists(store)) return;
-                if (Paths.IsReparse(store)) { job.Warn("Die unvollständige Sicherung wurde nicht gelöscht: „" + store + "“ ist eine Verknüpfung."); return; }
+                if (Paths.IsReparse(store)) { job.Warn(Texte.Both(TextId.IncompleteNotDeletedLink, store)); return; }
                 var dirs = new List<string>();
                 var open = new Stack<string>();
                 open.Push(store);
@@ -1677,8 +1625,7 @@ namespace ProfilPilot
                     {
                         if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
                         {
-                            job.Warn("Die unvollständige Sicherung wurde nicht gelöscht: „" + entry.FullName + "“ ist eine Verknüpfung. " +
-                                "Bitte mit „Speicher löschen“ oder von Hand entfernen.");
+                            job.Warn(Texte.Both(TextId.IncompleteNotDeletedLinkHint, entry.FullName));
                             return;
                         }
                         if ((entry.Attributes & FileAttributes.Directory) != 0) open.Push(entry.FullName);
@@ -1691,12 +1638,11 @@ namespace ProfilPilot
                         File.Delete(file);
                     }
                 for (int i = dirs.Count - 1; i >= 0; i--) Directory.Delete(dirs[i]); // Unterordner vor ihren Eltern
-                job.Log("Unvollständige Sicherung gelöscht, der Platz ist wieder frei: " + store);
+                job.Log(Texte.Both(TextId.IncompleteDeleted, store));
             }
             catch (Exception ex)
             {
-                job.Warn("Die unvollständige Sicherung in „" + store + "“ ließ sich nicht ganz löschen (" + ex.Message + "). " +
-                    "Bitte mit „Speicher löschen“ oder von Hand entfernen.");
+                job.Warn(Texte.Both(TextId.IncompletePartlyDeleted, store, Texte.Of(ex)));
             }
         }
 
@@ -1704,10 +1650,10 @@ namespace ProfilPilot
         {
             var fi = new FileInfo(file);
             if (!fi.Exists) return;
-            if ((fi.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("„" + file + "“ ist eine Verknüpfung.");
+            if ((fi.Attributes & FileAttributes.ReparsePoint) != 0) throw new MsgException(Texte.Both(TextId.IsLink, file));
             if ((fi.Attributes & FileAttributes.ReadOnly) != 0) File.SetAttributes(file, FileAttributes.Normal);
             File.Delete(file);
-            job.Log("Gelöscht: " + file);
+            job.Log(Texte.Both(TextId.Deleted, file));
         }
     }
 }

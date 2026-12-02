@@ -17,7 +17,7 @@ namespace ProfilPilot
 {
     internal sealed class BackupPage : RunPage
     {
-        private const string Pending = "wird ermittelt …";
+        private static readonly string Pending = Texte.Get(TextId.Measuring);
         private readonly List<Item> _items = Catalog.Create();
         private readonly List<Control> _list;
         private readonly CardPanel _what;
@@ -33,18 +33,18 @@ namespace ProfilPilot
         private string _lastFolder;
         private bool _shown;
 
-        public BackupPage(MainForm main, float scale) : base(main, scale, "Sichern")
+        public BackupPage(MainForm main, float scale) : base(main, scale, Texte.Get(TextId.NavBackup))
         {
             _deselected = new HashSet<string>((main.Prefs.Deselected ?? "").Split(','), StringComparer.OrdinalIgnoreCase);
 
             // ---------- Angemeldeter Benutzer ----------
-            var lUser = MakeLabel("Benutzer", true);
+            var lUser = MakeLabel(Texte.Get(TextId.LabelUser), true);
             var vUser = MakeLabel(CurrentUser.Name, false);
-            var lProfile = MakeLabel("Profilordner", true);
+            var lProfile = MakeLabel(Texte.Get(TextId.LabelProfileFolder), true);
             var vProfile = MakeLabel(CurrentUser.Profile, false);
-            var lPc = MakeLabel("Rechner", true);
+            var lPc = MakeLabel(Texte.Get(TextId.LabelComputer), true);
             var vPc = MakeLabel(CurrentUser.Computer, false);
-            var who = AddCard("Angemeldeter Benutzer", (x, y, w) =>
+            var who = AddCard(Texte.Get(TextId.CardSignedInUser), (x, y, w) =>
             {
                 y = PlaceRow(lUser, vUser, x, y, w, S(130));
                 y = PlaceRow(lProfile, vProfile, x, y, w, S(130));
@@ -56,25 +56,24 @@ namespace ProfilPilot
             _oneDriveInfo = new WrapLabel
             {
                 ForeColor = Ui.Text,
-                Text = "Einige Ordner liegen in OneDrive. Sie kommen im neuen Profil von selbst wieder, sobald sich der Benutzer dort mit demselben " +
-                       "OneDrive-Konto anmeldet. Sichern würde sie nur doppelt kopieren."
+                Text = Texte.Get(TextId.OneDriveInfo)
             };
-            _oneDriveOff = new ModernButton("OneDrive-Ordner abwählen", MenuHelper.Cloud, false, k) { Margin = Padding.Empty };
+            _oneDriveOff = new ModernButton(Texte.Get(TextId.OneDriveDeselect), MenuHelper.Cloud, false, k) { Margin = Padding.Empty };
             _oneDriveOff.Click += (s, e) =>
             {
                 foreach (var row in Rows.Where(x => x.Item.OneDrive)) row.Checked = false;
                 UpdateOneDrive();
             };
             // Alle abwählen (z. B. um nur einen Ordner zu sichern) bzw. Standardauswahl (alles) wiederherstellen – wie Deploy Pilot
-            _selectNone = new ModernButton("Alle abwählen", '\0', false, k) { Margin = Padding.Empty, HeightUnits = 30 };
+            _selectNone = new ModernButton(Texte.Get(TextId.DeselectAll), '\0', false, k) { Margin = Padding.Empty, HeightUnits = 30 };
             _selectNone.UpdateSize();
             _selectNone.Click += (s, e) => { foreach (var row in Rows) row.Checked = false; UpdateOneDrive(); };
-            _selectDefault = new ModernButton("Standard", '\0', false, k) { Margin = Padding.Empty, HeightUnits = 30 };
+            _selectDefault = new ModernButton(Texte.Get(TextId.Standard), '\0', false, k) { Margin = Padding.Empty, HeightUnits = 30 };
             _selectDefault.UpdateSize();
             _selectDefault.Click += (s, e) => { foreach (var row in Rows) row.Checked = true; UpdateOneDrive(); };
             _list = BuildRows(_items);
             foreach (var r in Rows) InitRow(r);
-            _what = AddCard("Was wird gesichert", (x, y, w) =>
+            _what = AddCard(Texte.Get(TextId.CardWhat), (x, y, w) =>
             {
                 // Knöpfe rechts neben der Überschrift, senkrecht mittig zur Titelzeile
                 int by = S(24) - _selectNone.Height / 2;
@@ -101,14 +100,13 @@ namespace ProfilPilot
             _extraInfo = new WrapLabel
             {
                 ForeColor = Ui.Muted,
-                Text = "Zusätzliche Ordner, z. B. C:\\Daten oder ein Ordner im Profil. Sie erscheinen oben unter „Weitere Ordner“. " +
-                       "Liegt ein Ordner im Profil, landet er beim Wiederherstellen an der gleichen Stelle im neuen Profil."
+                Text = Texte.Get(TextId.ExtraInfo)
             };
-            _addExtra = new ModernButton("Ordner hinzufügen …", MenuHelper.Add, false, k) { Margin = Padding.Empty };
+            _addExtra = new ModernButton(Texte.Get(TextId.AddFolder), MenuHelper.Add, false, k) { Margin = Padding.Empty };
             _addExtra.Click += (s, e) => AddExtra();
-            _removeExtra = new ModernButton("Ordner entfernen …", MenuHelper.Delete, false, k) { Margin = Padding.Empty };
+            _removeExtra = new ModernButton(Texte.Get(TextId.RemoveFolder), MenuHelper.Delete, false, k) { Margin = Padding.Empty };
             _removeExtra.Click += (s, e) => ShowRemoveMenu();
-            var extras = AddCard("Weitere Ordner", (x, y, w) =>
+            var extras = AddCard(Texte.Get(TextId.GroupExtra), (x, y, w) =>
             {
                 _extraInfo.Location = new Point(x, y);
                 y += _extraInfo.Fit(w) + S(12);
@@ -119,17 +117,17 @@ namespace ProfilPilot
             extras.Controls.AddRange(new Control[] { _extraInfo, _addExtra, _removeExtra });
 
             // ---------- Ausschlüsse ----------
-            var lExclude = MakeLabel("Dateien", true);
-            var lMax = MakeLabel("Größer als (MB)", true);
+            var lExclude = MakeLabel(Texte.Get(TextId.FilesLabel), true);
+            var lMax = MakeLabel(Texte.Get(TextId.LargerThanMb), true);
             _exclude = new ModernTextBox(k) { Text = main.Prefs.Exclude ?? "" };
             _maxMb = new ModernTextBox(k) { Text = main.Prefs.MaxFileMb > 0 ? main.Prefs.MaxFileMb.ToString() : "" };
-            Tip.SetToolTip(_exclude.Box, "Muster durch ; getrennt, z. B. *.iso; *.tmp; *.vhdx");
-            Tip.SetToolTip(_maxMb.Box, "Dateien über dieser Größe nicht sichern; leer = keine Grenze");
+            Tip.SetToolTip(_exclude.Box, Texte.Get(TextId.ExcludeTip));
+            Tip.SetToolTip(_maxMb.Box, Texte.Get(TextId.MaxMbTip));
             _excludeInfo = new WrapLabel { ForeColor = Ui.Muted };
             _exclude.Box.TextChanged += (s, e) => { _filterTimer.Stop(); _filterTimer.Start(); };
             _maxMb.Box.TextChanged += (s, e) => { _filterTimer.Stop(); _filterTimer.Start(); };
             _filterTimer.Tick += (s, e) => { _filterTimer.Stop(); ApplyFilter(); };
-            var excl = AddCard("Ausschlüsse (nur persönliche und weitere Ordner)", (x, y, w) =>
+            var excl = AddCard(Texte.Get(TextId.CardExclusions), (x, y, w) =>
             {
                 int lw = S(130);
                 lExclude.SetBounds(x, y, lw, S(32));
@@ -147,15 +145,15 @@ namespace ProfilPilot
             // ---------- Ziel ----------
             _target = new ModernTextBox(k) { Text = main.Prefs.LastTarget ?? "" };
             _target.Box.TextChanged += (s, e) => { _infoTimer.Stop(); _infoTimer.Start(); };
-            _pick = new ModernButton("Auswählen …", MenuHelper.Folder, false, k) { Margin = Padding.Empty, HeightUnits = 32 };
+            _pick = new ModernButton(Texte.Get(TextId.Choose), MenuHelper.Folder, false, k) { Margin = Padding.Empty, HeightUnits = 32 };
             _pick.UpdateSize();
             _pick.Click += (s, e) =>
             {
-                string p = FolderPicker.Pick(FindForm(), "Ordner für die Sicherung wählen", _target.Text.Trim());
+                string p = FolderPicker.Pick(FindForm(), Texte.Get(TextId.PickBackupFolder), _target.Text.Trim());
                 if (!string.IsNullOrEmpty(p)) _target.Text = p;
             };
             _targetInfo = new WrapLabel { ForeColor = Ui.Muted };
-            var whereCard = AddCard("Ziel", (x, y, w) =>
+            var whereCard = AddCard(Texte.Get(TextId.CardTarget), (x, y, w) =>
             {
                 _target.SetBounds(x, y, Math.Max(S(80), w - _pick.Width - S(8)), S(32));
                 _pick.Location = new Point(x + w - _pick.Width, y);
@@ -167,9 +165,9 @@ namespace ProfilPilot
             _infoTimer.Tick += (s, e) => { _infoTimer.Stop(); UpdateTargetInfo(); };
 
             // ---------- Ablauf und Knöpfe ----------
-            var run = AddCard("Ablauf", Run.Place);
+            var run = AddCard(Texte.Get(TextId.CardRun), Run.Place);
             Run.AddTo(run);
-            BuildBar("Sichern", MenuHelper.Upload, "Ordner öffnen", MenuHelper.Folder);
+            BuildBar(Texte.Get(TextId.NavBackup), MenuHelper.Upload, Texte.Get(TextId.OpenFolder), MenuHelper.Folder);
             StartButton.Click += async (s, e) => await StartAsync();
             OpenButton.Click += (s, e) => { if (CurrentJob == null && !string.IsNullOrEmpty(_lastFolder)) Shell.OpenFolder(_lastFolder); };
 
@@ -218,10 +216,10 @@ namespace ProfilPilot
             var paths = ExtraPaths();
             if (paths.Count >= Catalog.MaxExtras)
             {
-                MessageBox.Show(FindForm(), "Es lassen sich höchstens " + Catalog.MaxExtras + " weitere Ordner sichern.", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(FindForm(), Texte.Get(TextId.MaxExtras, Catalog.MaxExtras), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            string p = FolderPicker.Pick(FindForm(), "Weiteren Ordner zum Sichern wählen", null);
+            string p = FolderPicker.Pick(FindForm(), Texte.Get(TextId.PickExtraFolder), null);
             if (string.IsNullOrEmpty(p)) return;
             try { p = Path.GetFullPath(p).TrimEnd('\\'); }
             catch { return; }
@@ -286,13 +284,13 @@ namespace ProfilPilot
             string max = _maxMb.Text.Trim();
             if (max.Length > 0 && (!int.TryParse(max, out mb) || mb < 0))
             {
-                _excludeInfo.Text = "Bitte bei der Größe eine ganze Zahl in MB eintragen (oder leer lassen).";
+                _excludeInfo.Text = Texte.Get(TextId.SizeWholeNumber);
                 _excludeInfo.ForeColor = Ui.Red;
             }
             else
             {
                 var f = CurrentFilter();
-                _excludeInfo.Text = f.IsEmpty ? "Keine Ausschlüsse. Beispiel: *.iso; *.tmp; *.vhdx" : "Nicht gesichert werden: " + f.Describe() + ".";
+                _excludeInfo.Text = f.IsEmpty ? Texte.Get(TextId.NoExclusions) : Texte.Get(TextId.NotBackedUp, f.Describe());
                 _excludeInfo.ForeColor = Ui.Muted;
             }
             Arrange();
@@ -325,7 +323,7 @@ namespace ProfilPilot
                     var it = row.Item;
                     try { Catalog.Measure(it, token, filter, personal); }
                     catch (OperationCanceledException) { return; }
-                    catch (Exception ex) { it.Exists = false; it.Detail = "nicht lesbar: " + ex.Message; }
+                    catch (Exception ex) { it.Exists = false; it.Detail = Texte.Get(TextId.NotReadable, Texte.Of(ex)); }
                     var r = row;
                     try { BeginInvoke(new Action(() => ShowMeasure(r))); }
                     catch { return; }
@@ -352,11 +350,11 @@ namespace ProfilPilot
                 { "Dokumente", new object[] { 1284, 3170L << 20, null } },
                 { "Downloads", new object[] { 512, 6830L << 20, null } },
                 { "Bilder", new object[] { 2310, 9420L << 20, null } },
-                { "Musik", new object[] { 0, 0L, "leer" } },
+                { "Musik", new object[] { 0, 0L, Texte.Get(TextId.Empty) } },
                 { "Videos", new object[] { 14, 2250L << 20, null } },
                 { "Chrome", new object[] { 1, 96L << 10, "212 Lesezeichen" } },
                 { "Edge", new object[] { 1, 41L << 10, "58 Lesezeichen" } },
-                { "Firefox", new object[] { 0, 0L, "nicht installiert" } },
+                { "Firefox", new object[] { 0, 0L, Texte.Get(TextId.NotInstalled) } },
                 { "Signaturen", new object[] { 6, 182L << 10, null } },
                 { "Vorlagen", new object[] { 2, 64L << 10, null } },
                 { "Woerterbuecher", new object[] { 1, 4L << 10, null } },
@@ -373,19 +371,19 @@ namespace ProfilPilot
                 var it = r.Item;
                 object[] v;
                 it.OneDrive = false;
-                if (!demo.TryGetValue(it.Id, out v)) { it.Exists = false; it.Detail = "nicht vorhanden"; }
+                if (!demo.TryGetValue(it.Id, out v)) { it.Exists = false; it.Detail = Texte.Get(TextId.NotPresent); }
                 else
                 {
                     it.Files = (int)v[0];
                     it.Bytes = (long)v[1];
                     it.Exists = it.Files > 0;
-                    it.Detail = (string)v[2] ?? (it.Kind == ItemKind.Folder ? Paths.Size(it.Bytes) + " · " + Paths.Count(it.Files, "Datei", "Dateien") : Paths.Size(it.Bytes));
+                    it.Detail = (string)v[2] ?? (it.Kind == ItemKind.Folder ? Paths.Size(it.Bytes) + " · " + Paths.Count(it.Files, TextId.File, TextId.Files) : Paths.Size(it.Bytes));
                 }
                 ShowMeasure(r);
             }
             _target.Text = @"E:\Umzug";
             _infoTimer.Stop();
-            _targetInfo.Text = "Darin wird der Ordner „mmuster " + DateTime.Now.ToString("yyyy-MM-dd HHmm") + "“ angelegt. Frei: 412 GB, gebraucht ca. 23,6 GB.";
+            _targetInfo.Text = Texte.Get(TextId.FolderWillBeCreated, "mmuster " + DateTime.Now.ToString("yyyy-MM-dd HHmm")) + Texte.Get(TextId.NeededAbout, "23,6 GB") + Texte.Get(TextId.FreeSpace, "412 GB");
             _targetInfo.ForeColor = Ui.Muted;
             Arrange();
         }
@@ -430,20 +428,20 @@ namespace ProfilPilot
             long need = Rows.Where(r => r.Checked).Sum(r => r.Item.Bytes);
             Color color = Ui.Muted;
             string text;
-            if (t.Length == 0) text = "Bitte einen Ordner wählen, z. B. auf einem USB-Datenträger, einer zweiten Partition oder einem Netzlaufwerk.";
+            if (t.Length == 0) text = Texte.Get(TextId.ChooseFolderHint);
             else
             {
-                text = "Darin wird der Ordner „" + Paths.SafeName(CurrentUser.Login) + " " + DateTime.Now.ToString("yyyy-MM-dd HHmm") + "“ angelegt.";
+                text = Texte.Get(TextId.FolderWillBeCreated, Paths.SafeName(CurrentUser.Login) + " " + DateTime.Now.ToString("yyyy-MM-dd HHmm"));
                 long free = -1;
                 bool local = false;
                 // Netzwerkpfade nicht bei jeder Eingabe abfragen (kann hängen); geprüft wird beim Start
                 try { local = Path.IsPathRooted(t) && !Paths.IsNetwork(t); if (local) free = Paths.FreeSpace(t); } catch { }
-                text += "\r\nBenötigt: " + (pending ? "wird ermittelt" : "ca. " + Paths.Size(need)) + (free >= 0 ? " · frei: " + Paths.Size(free) : "");
+                text += (pending ? Texte.Get(TextId.NeededMeasuring) : Texte.Get(TextId.NeededAbout, Paths.Size(need))) + (free >= 0 ? Texte.Get(TextId.FreeSpace, Paths.Size(free)) : "");
                 if (!pending && free >= 0 && need > free) color = Ui.Red;
                 if (local)
                 {
                     string hint = BitLockerHint(t);
-                    if (hint != null) text += "\r\n" + hint;
+                    if (hint != null) text += "\r\n" + Texte.Get(TextId.HintPrefix, hint);
                 }
             }
             _targetInfo.Text = text;
@@ -463,8 +461,7 @@ namespace ProfilPilot
                 if (!_bitLocker.TryGetValue(root, out state)) _bitLocker[root] = state = Paths.BitLocker(root);
                 var type = new DriveInfo(root).DriveType;
                 if (state == false || (state == null && type == DriveType.Removable))
-                    return "Hinweis: " + root.TrimEnd('\\') + " ist nicht mit BitLocker verschlüsselt. Geht der Datenträger verloren, sind die Daten lesbar – " +
-                           "am besten vorher BitLocker To Go einschalten (Rechtsklick auf das Laufwerk im Explorer).";
+                    return Texte.Get(TextId.NoBitLocker, root.TrimEnd('\\'));
             }
             catch { }
             return null;
@@ -486,20 +483,20 @@ namespace ProfilPilot
             var selected = Rows.Where(r => r.Checked).Select(r => r.Item).ToList();
             if (selected.Count == 0)
             {
-                MessageBox.Show(form, "Bitte mindestens einen Eintrag zum Sichern wählen.", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(form, Texte.Get(TextId.SelectAtLeastOne), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             string max = _maxMb.Text.Trim();
             int mbCheck;
             if (max.Length > 0 && (!int.TryParse(max, out mbCheck) || mbCheck < 0))
             {
-                MessageBox.Show(form, "Bitte bei den Ausschlüssen eine ganze Zahl in MB eintragen (oder das Feld leer lassen).", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(form, Texte.Get(TextId.ExclusionsWholeNumber), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             string target = _target.Text.Trim();
             if (target.Length == 0)
             {
-                string p = FolderPicker.Pick(form, "Ordner für die Sicherung wählen", null);
+                string p = FolderPicker.Pick(form, Texte.Get(TextId.PickBackupFolder), null);
                 if (string.IsNullOrEmpty(p)) return;
                 _target.Text = target = p;
             }
@@ -510,44 +507,43 @@ namespace ProfilPilot
             }
             catch
             {
-                MessageBox.Show(form, "Der Zielordner ist ungültig. Bitte einen vollständigen Pfad angeben oder „Auswählen …“ benutzen.", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(form, Texte.Get(TextId.TargetInvalidFull), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             if (!Directory.Exists(target))
             {
-                if (MessageBox.Show(form, "Den Ordner „" + target + "“ gibt es noch nicht.\r\n\r\nJetzt anlegen?", Ui.AppName,
+                if (MessageBox.Show(form, Texte.Get(TextId.CreateFolderQuestion, target), Ui.AppName,
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
                 try { Directory.CreateDirectory(target); }
                 catch (Exception ex)
                 {
-                    MessageBox.Show(form, "Der Ordner konnte nicht angelegt werden.\r\n\r\n" + ex.Message, Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(form, Texte.Get(TextId.FolderCreateFailed, ex.Message), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return;
                 }
             }
             foreach (var it in selected.Where(i => i.Kind == ItemKind.Folder && !string.IsNullOrEmpty(i.Source)))
                 if (Paths.IsInside(target, it.Source))
                 {
-                    MessageBox.Show(form, "Der Zielordner liegt in „" + it.Name + "“, der selbst gesichert wird. Bitte einen anderen Ordner wählen.",
+                    MessageBox.Show(form, Texte.Get(TextId.TargetInsideItem, it.Name),
                         Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
             // Schutzstatus vor dem Start: Die Sicherung selbst ist nicht verschlüsselt
             string unprotected = Paths.IsNetwork(target)
-                ? "Die Sicherung landet im Netzwerk. Wer auf die Freigabe zugreifen kann, kann die Daten lesen."
+                ? Texte.Get(TextId.BackupOnNetwork)
                 : BitLockerHint(target);
             if (unprotected != null && selected.Any(i => i.Kind == ItemKind.Pst || i.Kind == ItemKind.Files || i.Kind == ItemKind.Folder) &&
-                MessageBox.Show(form, unprotected.Replace("Hinweis: ", "") + "\r\n\r\nProfil Pilot verschlüsselt die Sicherung nicht selbst (persönliche Dateien, " +
-                    "Outlook-Datendateien, Kurznotizen). Nach dem Wiederherstellen die Sicherung löschen.\r\n\r\nTrotzdem sichern?",
+                MessageBox.Show(form, Texte.Get(TextId.NotEncryptedQuestion, unprotected),
                     Ui.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
             long need = selected.Sum(i => i.Bytes), free = Paths.FreeSpace(target);
-            if (free >= 0 && need > free && MessageBox.Show(form, "Im Ziel sind nur " + Paths.Size(free) + " frei, gebraucht werden ca. " + Paths.Size(need) + ".\r\n\r\nTrotzdem beginnen?",
+            if (free >= 0 && need > free && MessageBox.Show(form, Texte.Get(TextId.NotEnoughSpaceQuestion, Paths.Size(free), Paths.Size(need)),
                 Ui.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             if (selected.Any(i => i.Kind == ItemKind.Folder || i.Kind == ItemKind.Pst || i.Kind == ItemKind.Autocomplete) &&
-                !AskClose("outlook", "Outlook", "Outlook-Datendateien (.pst) und offene Office-Dokumente lassen sich so nicht sichern.")) return;
+                !AskClose("outlook", "Outlook", Texte.Get(TextId.OutlookCloseBackup))) return;
             var ff = selected.FirstOrDefault(i => i.Kind == ItemKind.Firefox);
-            if (ff != null && !AskClose(ff.Process, "Firefox", "Die Lesezeichen sind erst nach dem Beenden vollständig gespeichert.")) return;
+            if (ff != null && !AskClose(ff.Process, "Firefox", Texte.Get(TextId.FirefoxCloseBackup))) return;
             foreach (var f in selected.Where(i => i.Kind == ItemKind.Files && !string.IsNullOrEmpty(i.Process)))
-                if (!AskClose(f.Process, f.Name, "Die Daten sind erst nach dem Schließen vollständig gespeichert.")) return;
+                if (!AskClose(f.Process, f.Name, Texte.Get(TextId.AppCloseBackup))) return;
 
             Main.Prefs.LastTarget = target;
             Main.Prefs.Deselected = string.Join(",", Rows.Where(r => !r.Wanted).Select(r => r.Item.Id));
@@ -567,19 +563,19 @@ namespace ProfilPilot
             try
             {
                 await Task.Run(() => Engine.Backup(selected, target, job, filter));
-                result = Result(job, "gesichert", out color);
+                result = Result(job, TextId.DoneBackedUp, out color);
                 full = true;
             }
             catch (OperationCanceledException)
             {
-                job.Log("Abgebrochen.");
-                result = "Abgebrochen – die Sicherung ist unvollständig.";
+                job.Log(Texte.Both(TextId.LogCancelled));
+                result = Texte.Get(TextId.BackupCancelled);
                 color = Ui.Red;
             }
             catch (Exception ex)
             {
-                job.Error(ex.Message);
-                result = "Sicherung fehlgeschlagen: " + ex.Message;
+                job.Error(Texte.Of(ex));
+                result = Texte.Get(TextId.BackupFailed, ex.Message);
                 color = Ui.Red;
             }
             watch.Stop();
@@ -598,28 +594,28 @@ namespace ProfilPilot
 
         private ReportHead BuildReport(Job job, CopyFilter filter, string result, bool ok, TimeSpan time)
         {
-            var h = new ReportHead { Title = "Umzugsbericht – Sichern", Result = result, Ok = ok };
-            h.Add("Benutzer", CurrentUser.Name);
-            h.Add("Rechner", Environment.MachineName);
-            h.Add("Profilordner", CurrentUser.Profile);
-            h.Add("Sicherung", job.Folder);
-            h.Add("Dauer", Duration(time));
-            if (filter != null && !filter.IsEmpty) h.Add("Ausgeschlossen", filter.Describe());
+            var h = new ReportHead { Title = Texte.Get(TextId.ReportTitleBackup), Result = result, Ok = ok };
+            h.Add(Texte.Get(TextId.LabelUser), CurrentUser.Name);
+            h.Add(Texte.Get(TextId.LabelComputer), Environment.MachineName);
+            h.Add(Texte.Get(TextId.LabelProfileFolder), CurrentUser.Profile);
+            h.Add(Texte.Get(TextId.LabelBackup), job.Folder);
+            h.Add(Texte.Get(TextId.LabelDuration), Duration(time));
+            if (filter != null && !filter.IsEmpty) h.Add(Texte.Get(TextId.LabelExcluded), filter.Describe());
             var skippedOneDrive = Rows.Where(r => r.Item.OneDrive && !r.Checked).Select(r => r.Item.Name).ToList();
-            if (skippedOneDrive.Count > 0) h.Add("Über OneDrive", string.Join(", ", skippedOneDrive));
-            h.Todo.Add("Passwörter aus den Browsern exportieren (Seite „Vor dem Umzug“), falls noch nicht geschehen.");
-            h.Todo.Add("PC in die neue Domäne aufnehmen und mit dem neuen Konto anmelden.");
-            h.Todo.Add("Profil Pilot starten und „Wiederherstellen“ ausführen – möglichst bevor Office und die Browser zum ersten Mal laufen.");
-            if (skippedOneDrive.Count > 0) h.Todo.Add("Im neuen Profil bei OneDrive anmelden: " + string.Join(", ", skippedOneDrive) + " kommen darüber wieder.");
-            h.Todo.Add("Die Sicherung erst löschen, wenn im neuen Profil alles geprüft ist.");
+            if (skippedOneDrive.Count > 0) h.Add(Texte.Get(TextId.LabelViaOneDrive), string.Join(", ", skippedOneDrive));
+            h.Todo.Add(Texte.Get(TextId.TodoExportPasswords));
+            h.Todo.Add(Texte.Get(TextId.TodoJoinDomain));
+            h.Todo.Add(Texte.Get(TextId.TodoRunRestore));
+            if (skippedOneDrive.Count > 0) h.Todo.Add(Texte.Get(TextId.TodoOneDrive, string.Join(", ", skippedOneDrive)));
+            h.Todo.Add(Texte.Get(TextId.TodoDeleteBackupLater));
             return h;
         }
 
         public static string Duration(TimeSpan t)
         {
-            if (t.TotalMinutes < 1) return Math.Max(1, (int)t.TotalSeconds) + " Sekunden";
-            if (t.TotalHours < 1) return (int)t.TotalMinutes + " Minuten " + t.Seconds + " Sekunden";
-            return (int)t.TotalHours + " Stunden " + t.Minutes + " Minuten";
+            if (t.TotalMinutes < 1) return Texte.Get(TextId.DurationSeconds, Math.Max(1, (int)t.TotalSeconds));
+            if (t.TotalHours < 1) return Texte.Get(TextId.DurationMinutes, (int)t.TotalMinutes, t.Seconds);
+            return Texte.Get(TextId.DurationHours, (int)t.TotalHours, t.Minutes);
         }
     }
 }

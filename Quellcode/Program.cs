@@ -42,6 +42,7 @@ namespace ProfilPilot
             // Screenshots mit Beispieldaten (hell und dunkel) für GitHub, z. B. aus der Erstellen.bat
             if (args.Length > 0 && string.Equals(args[0], "--screenshots", StringComparison.OrdinalIgnoreCase))
             {
+                Texte.Language = UiLanguage.DE; // Screenshots für GitHub immer deutsch
                 string outDir = args.Length > 1 ? args[1] : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Screenshots");
                 return Demo.RunScreenshots(outDir) ? 0 : 1;
             }
@@ -80,6 +81,18 @@ namespace ProfilPilot
                 args = new string[0];
             }
 
+            // „--neustart“: nach dem Wechsel der Sprache neu gestartet (wartet wie ein Neustart auf die alte Instanz)
+            bool languageRestart = false;
+            if (args.Length == 1 && string.Equals(args[0], "--neustart", StringComparison.OrdinalIgnoreCase))
+            {
+                languageRestart = true;
+                args = new string[0];
+            }
+
+            // Sprache früh setzen (auch für Meldungen vor dem Hauptfenster)
+            var settings = Settings.Load();
+            Texte.Language = settings.Language;
+
             // „--usmt <SID>“: Neustart mit Administratorrechten für die Seite „Komplettes Profil (USMT)“
             string usmtSid = null;
             if (args.Length == 2 && string.Equals(args[0], "--usmt", StringComparison.OrdinalIgnoreCase))
@@ -92,7 +105,7 @@ namespace ProfilPilot
             // deshalb alle 200 ms erneut versuchen, höchstens 10 s, danach kein Start und ein Eintrag im Fehlerprotokoll;
             // ohne Neustart still beenden (globale Vorgabe vom 28.11.2026, Referenz: WindowGrid ab 1.73).
             bool first = false;
-            bool restart = MainForm.AfterUpdate || MainForm.InstallNow;
+            bool restart = MainForm.AfterUpdate || MainForm.InstallNow || languageRestart;
             var waited = Stopwatch.StartNew();
             while (true)
             {
@@ -131,7 +144,6 @@ namespace ProfilPilot
             Application.ThreadException += (s, e) => ShowCrash(e.Exception);
             AppDomain.CurrentDomain.UnhandledException += (s, e) => ShowCrash(e.ExceptionObject as Exception);
 
-            var settings = Settings.Load();
             Application.Run(new MainForm(settings, usmtSid));
             GC.KeepAlive(_instance);
             return 0;
@@ -143,7 +155,7 @@ namespace ProfilPilot
             ErrorLog.AddBlock("Unerwarteter Fehler in Version " + AppInfo.Version, ex == null ? "Unbekannter Fehler" : ex.ToString());
             try
             {
-                MessageBox.Show("Unerwarteter Fehler: " + (ex == null ? "unbekannt" : ex.Message) + "\r\n\r\nEinzelheiten stehen im Fehlerprotokoll.",
+                MessageBox.Show(Texte.Get(TextId.UnexpectedError, ex == null ? Texte.Get(TextId.Unknown) : ex.Message),
                     Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             catch { }

@@ -259,7 +259,7 @@ namespace ProfilPilot
 
                 // Versions-Plakette nach globaler Vorgabe: 12 neben dem Namen (sichtbarer Abstand zum letzten Buchstaben), Höhe 21,
                 // Schrift 10,5 px, Innenabstand je 8, senkrecht mittig zum Namen; Klick öffnet das Info-Fenster
-                string v = "Version " + Ui.Version;
+                string v = Texte.Get(TextId.VersionPill, Ui.Version);
                 var vs = TextRenderer.MeasureText(g, v, fPill, Size.Empty, flags);
                 int ph = (int)Math.Round(21 * k), pw = vs.Width + (int)Math.Round(16 * k);
                 var r = new Rectangle(tx + ts.Width + (int)Math.Round(12 * k), top + (ts.Height - ph) / 2, pw, ph);
@@ -996,7 +996,7 @@ namespace ProfilPilot
         internal AboutDialog(Form owner)
         {
             Theme.Refresh();
-            Text = "Info über " + Ui.AppName;
+            Text = Texte.Get(TextId.AboutApp, Ui.AppName);
             Icon = Ui.WindowIcon();
             ShowInTaskbar = owner == null;
             StartPosition = owner != null && owner.Visible ? FormStartPosition.CenterParent : FormStartPosition.Manual;
@@ -1030,7 +1030,7 @@ namespace ProfilPilot
             y += S(38);
             Controls.Add(new Label
             {
-                Text = "Version " + Ui.Version,
+                Text = Texte.Get(TextId.VersionPill, Ui.Version),
                 Font = new Font("Segoe UI", 10.5f),
                 ForeColor = Ui.AccentText,
                 TextAlign = ContentAlignment.MiddleCenter,
@@ -1043,10 +1043,10 @@ namespace ProfilPilot
             // Screenshots: keine Prüfung, Stand fest "Aktuell" (globale Vorgabe)
             var updates = Demo.Active ? new UpdateHooks
             {
-                Status = () => new UpdateStatus(UpdateKind.Current, "Aktuell", "Zuletzt geprüft " + DateTime.Now.ToString("dd.MM.yyyy")),
+                Status = () => new UpdateStatus(UpdateKind.Current, Texte.Get(TextId.UpToDate), Texte.Get(TextId.LastChecked, Texte.Date(DateTime.Now))),
                 Auto = () => true,
                 SetAuto = on => { },
-                CheckNow = () => System.Threading.Tasks.Task.FromResult(new UpdateStatus(UpdateKind.Current, "Aktuell", "Zuletzt geprüft " + DateTime.Now.ToString("dd.MM.yyyy"))),
+                CheckNow = () => System.Threading.Tasks.Task.FromResult(new UpdateStatus(UpdateKind.Current, Texte.Get(TextId.UpToDate), Texte.Get(TextId.LastChecked, Texte.Date(DateTime.Now)))),
                 CanInstall = () => false,
                 AutoInstall = () => false,
                 SetAutoInstall = on => { }
@@ -1058,26 +1058,26 @@ namespace ProfilPilot
             table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             var tip = new ModernToolTip();
             string built;
-            try { built = File.GetLastWriteTime(Application.ExecutablePath).ToString("dd.MM.yyyy"); }
+            try { built = Texte.Date(File.GetLastWriteTime(Application.ExecutablePath)); }
             catch { built = "-"; }
-            AddRow(table, tip, "Entwickler", "Günther Schoder");
-            AddRow(table, tip, "Erstellt", built);
-            AddRow(table, tip, "Farbschema", (Theme.Dark ? "dunkel" : "hell") + " (folgt Windows)");
-            AddRow(table, tip, "Programm", Demo.Active ? @"C:\Tools\Profil Pilot" : Application.StartupPath); // Screenshots: kein privater Pfad
+            AddRow(table, tip, Texte.Get(TextId.Developer), "Günther Schoder");
+            AddRow(table, tip, Texte.Get(TextId.Built), built);
+            AddRow(table, tip, Texte.Get(TextId.ColorScheme), Theme.Dark ? Texte.Get(TextId.SchemeDark) : Texte.Get(TextId.SchemeLight));
+            AddRow(table, tip, Texte.Get(TextId.ProgramRow), Demo.Active ? @"C:\Tools\Profil Pilot" : Application.StartupPath); // Screenshots: kein privater Pfad
             if (updates != null) AddUpdateRows(table, updates);
             card.Controls.Add(table);
             Controls.Add(card);
             y += card.Height + S(24);
 
             // ---------- Knöpfe ----------
-            var manual = new ModernButton("Anleitung", MenuHelper.Document, false, k);
+            var manual = new ModernButton(Texte.Get(TextId.Manual), MenuHelper.Document, false, k);
             manual.Click += (s, e) =>
             {
-                string p = Path.Combine(Application.StartupPath, "Liesmich.txt");
+                string p = MainForm.ManualPath;
                 if (File.Exists(p)) Ui.Open(p);
-                else MessageBox.Show(this, "Liesmich.txt wurde im Programmordner nicht gefunden.", Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                else MessageBox.Show(this, Texte.Get(TextId.ManualNotFound, Path.GetFileName(p)), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
             };
-            var close = new ModernButton("Schließen", '\0', true, k) { DialogResult = DialogResult.Cancel };
+            var close = new ModernButton(Texte.Get(TextId.Close), '\0', true, k) { DialogResult = DialogResult.Cancel };
             int gap = S(14);
             int total = manual.Width + close.Width + gap;
             int bx = (W - total) / 2;
@@ -1140,7 +1140,7 @@ namespace ProfilPilot
             if (withInstall) t.RowStyles.Add(new RowStyle(SizeType.Absolute, S(32)));
             t.Controls.Add(new Label
             {
-                Text = "Updates",
+                Text = Texte.Get(TextId.Updates),
                 ForeColor = Ui.Muted,
                 BackColor = Ui.Card,
                 AutoSize = false,
@@ -1155,7 +1155,7 @@ namespace ProfilPilot
             var glyph = new StatusGlyph(k) { BackColor = Ui.Card, Size = new Size(S(20), S(22)), Location = new Point(0, S(2)) };
             var title = new Label { ForeColor = Ui.Text, BackColor = Ui.Card, AutoSize = false, AutoEllipsis = true, UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft };
             var detail = new Label { ForeColor = Ui.Muted, BackColor = Ui.Card, AutoSize = false, AutoEllipsis = true, UseMnemonic = false, TextAlign = ContentAlignment.TopLeft, Font = small };
-            var more = new Label { Text = "Details", ForeColor = Ui.AccentText, BackColor = Ui.Card, AutoSize = false, UseMnemonic = false, TextAlign = ContentAlignment.TopLeft, Font = small, Cursor = Cursors.Hand, Visible = false };
+            var more = new Label { Text = Texte.Get(TextId.Details), ForeColor = Ui.AccentText, BackColor = Ui.Card, AutoSize = false, UseMnemonic = false, TextAlign = ContentAlignment.TopLeft, Font = small, Cursor = Cursors.Hand, Visible = false };
             // aufgeklapptes Feld mit dem technischen Originaltext (markier- und kopierbar)
             var box = new Panel { BackColor = Ui.Back, Visible = false, Padding = new Padding(S(8), S(6), S(8), S(6)) };
             var boxText = new TextBox
@@ -1171,11 +1171,11 @@ namespace ProfilPilot
                 TabStop = false
             };
             box.Controls.Add(boxText);
-            var check = new ModernButton("Jetzt prüfen", MenuHelper.Refresh, false, k) { Margin = Padding.Empty };
-            var install = new ModernButton("Aktualisieren", MenuHelper.Download, true, k) { Margin = Padding.Empty };
-            var page = new ModernButton("Release-Seite", MenuHelper.Link, false, k) { Margin = Padding.Empty };
+            var check = new ModernButton(Texte.Get(TextId.CheckNow), MenuHelper.Refresh, false, k) { Margin = Padding.Empty };
+            var install = new ModernButton(Texte.Get(TextId.UpdateButton), MenuHelper.Download, true, k) { Margin = Padding.Empty };
+            var page = new ModernButton(Texte.Get(TextId.ReleasePage), MenuHelper.Link, false, k) { Margin = Padding.Empty };
             var tip = new ModernToolTip();
-            tip.SetToolTip(install, "Programm beenden, auf die neue Version aktualisieren und neu starten");
+            tip.SetToolTip(install, Texte.Get(TextId.UpdateButtonTip));
             foreach (var b in new[] { check, install, page })
             {
                 b.HeightUnits = 30;
@@ -1231,7 +1231,7 @@ namespace ProfilPilot
                 else on = false;
                 open = on;
                 boxText.Text = moreText;
-                more.Text = open ? "Weniger" : "Details";
+                more.Text = open ? Texte.Get(TextId.Less) : Texte.Get(TextId.Details);
                 box.Visible = open;
                 int d = want - boxHeight;
                 boxHeight = want;
@@ -1270,7 +1270,7 @@ namespace ProfilPilot
 
             check.Click += async (s, e) =>
             {
-                show(new UpdateStatus(UpdateKind.Checking, "Prüfe auf GitHub …", ""));
+                show(new UpdateStatus(UpdateKind.Checking, Texte.Get(TextId.CheckingGitHub), ""));
                 UpdateStatus st;
                 try { st = await updates.CheckNow(); }
                 catch (Exception ex) { st = UpdateStatus.FromError(ex); }
@@ -1290,7 +1290,7 @@ namespace ProfilPilot
             var auto = new ModernCheck("", k) { Checked = updates.Auto(), BackColor = Ui.Card, Dock = DockStyle.Right, Width = S(46) };
             var autoText = new Label
             {
-                Text = "Automatisch prüfen",
+                Text = Texte.Get(TextId.CheckAutomatically),
                 ForeColor = Ui.Text,
                 BackColor = Ui.Card,
                 Dock = DockStyle.Fill,
@@ -1310,7 +1310,7 @@ namespace ProfilPilot
             var inst = new ModernCheck("", k) { Checked = updates.AutoInstall(), BackColor = Ui.Card, Dock = DockStyle.Right, Width = S(46) };
             var instText = new Label
             {
-                Text = "Automatisch aktualisieren",
+                Text = Texte.Get(TextId.UpdateAutomatically),
                 ForeColor = Ui.Text,
                 BackColor = Ui.Card,
                 Dock = DockStyle.Fill,
@@ -1318,8 +1318,7 @@ namespace ProfilPilot
                 AutoEllipsis = true,
                 Cursor = Cursors.Hand
             };
-            const string instTip = "Eine neue Version ohne Rückfrage installieren, sobald Profil Pilot nicht beschäftigt ist. " +
-                "Profil Pilot startet danach von selbst neu (im Infobereich, wenn das Fenster vorher zu war).";
+            string instTip = Texte.Get(TextId.AutoUpdateTip);
             tip.SetToolTip(inst, instTip);
             tip.SetToolTip(instText, instTip);
             instText.Click += (s, e) => { if (inst.Enabled) inst.Checked = !inst.Checked; };

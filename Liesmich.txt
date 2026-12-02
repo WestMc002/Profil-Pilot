@@ -7,6 +7,8 @@ Domäne kommt und der Benutzer dort ein neues Konto bekommt.
 
 Autor: Günther Schoder · www.westmc002.de
 
+English version: Readme.txt
+
 
 Ablauf
 ------
@@ -148,6 +150,26 @@ Technik
 - Die Sicherung ist nicht verschlüsselt. Liegt sie im Netzwerk oder auf einem
   Laufwerk ohne BitLocker, weist Profil Pilot vor dem Start darauf hin.
 - Einstellungen: %LOCALAPPDATA%\Profil Pilot\Einstellungen.ini
+
+
+Sprache
+-------
+
+Profil Pilot gibt es auf Deutsch und Englisch. Standard ist „Automatisch“: Deutsch,
+wenn die Anzeigesprache von Windows Deutsch ist, sonst Englisch. Ändern lässt sich
+das unter Einstellungen › Sprache (Automatisch, Deutsch, English); die neue
+Sprache gilt nach einem Neustart, den Profil Pilot gleich anbietet.
+
+In der eingestellten Sprache erscheinen alle Fenster, Meldungen, das Protokoll im
+Fenster und der Umzugsbericht. Deutsch bleiben die Protokolldateien
+(„Protokoll … .txt“), der Fehlerbericht von USMT (Fehlerbericht.txt), das
+Fehlerprotokoll, technische Details und die Namen der Ordner in der Sicherung –
+so passt eine Sicherung unabhängig von der Sprache zu jeder Version.
+
+Die Anleitung gibt es als Liesmich.txt (Deutsch) und Readme.txt (Englisch);
+Einstellungen › Anleitung öffnet die Datei der eingestellten Sprache. Beim
+ersten Update auf die zweisprachige Version kommt Readme.txt noch nicht mit,
+erst beim nächsten Update (oder sofort mit dem ZIP von GitHub).
 
 
 Komplettes Profil (USMT)
@@ -307,7 +329,7 @@ Kurz nach jedem Start wird still auf GitHub nach einer neuen Version geprüft
 (ca. 15 s danach); bleibt Profil Pilot offen, wird alle 6 Stunden nachgesehen
 (höchstens einmal in 20 Stunden). Gibt es eine neue Version, erscheint oben eine
 Hinweisleiste: „Jetzt aktualisieren“ lädt das ZIP, beendet Profil Pilot, ersetzt
-EXE und Liesmich und startet neu (Einstellungen und Sicherungen bleiben erhalten;
+EXE und Anleitungen und startet neu (Einstellungen und Sicherungen bleiben erhalten;
 Programmordner ohne Schreibrechte: Abfrage nach Administratorrechten).
 „Release-Seite“ öffnet GitHub, „Später“ blendet den Hinweis aus.
 

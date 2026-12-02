@@ -269,11 +269,11 @@ namespace ProfilPilot
         private static Dictionary<string, object> Load(string jsonPath)
         {
             var fi = new FileInfo(LongPath.L(jsonPath));
-            if (!fi.Exists) throw new FileNotFoundException("Lesezeichen-Datei fehlt.");
+            if (!fi.Exists) throw new MsgException(Texte.Both(TextId.BookmarksMissing));
             string text = SafeIo.ReadText(LongPath.L(jsonPath), (int)MaxSize, Encoding.UTF8); // ein Öffnen, Grenze beim Lesen
-            if (text == null) throw new InvalidDataException("Lesezeichen-Datei ist zu groß.");
+            if (text == null) throw new MsgException(Texte.Both(TextId.BookmarksTooLarge));
             var root = Json.Parse(text) as Dictionary<string, object>;
-            if (root == null) throw new InvalidDataException("Lesezeichen-Datei ist nicht lesbar.");
+            if (root == null) throw new MsgException(Texte.Both(TextId.BookmarksUnreadable));
             return root;
         }
 
@@ -305,7 +305,7 @@ namespace ProfilPilot
         private static void Walk(Dictionary<string, object> root, StringBuilder sb, ref int count)
         {
             var roots = Json.Get(root, "roots") as Dictionary<string, object>;
-            if (roots == null) throw new InvalidDataException("Lesezeichen-Datei hat keinen bekannten Aufbau.");
+            if (roots == null) throw new MsgException(Texte.Both(TextId.BookmarksUnknown));
             foreach (string key in new[] { "bookmark_bar", "other", "synced" })
             {
                 var node = Json.Get(roots, key) as Dictionary<string, object>;
