@@ -1,7 +1,7 @@
 name: Release
 
 # Release v<Version> aus dem signierten Release-Paket. Das Paket entsteht auf dem PC des Herausgebers
-# (Erstellen.bat: ZIP "Profil-Pilot-<Version>.zip" mit "Profil Pilot.exe", Liesmich.txt und Readme.txt, dazu ein mit dem
+# (Erstellen.bat: ZIP "Profil-Pilot-<Version>.zip" – ab 1.27 mit kurzer Versionsnummer, z. B. 1.27 – mit "Profil Pilot.exe", Liesmich.txt und Readme.txt, dazu ein mit dem
 # privaten Schlüssel signiertes Manifest) und liegt direkt im Ordner Release. Der Workflow baut nichts
 # selbst: Er prüft, dass ZIP und Manifest zur Version passen (Name, Version, SHA-256 - die Signatur prüft
 # erst Profil Pilot, der Schlüssel ist nicht auf GitHub), und hängt beide an das Release.
@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version, z. B. 1.5.2026.1127'
+        description: 'Version (z. B. 1.27; aeltere Releases mit Datum, z. B. 1.26.2026.1202)'
         required: true
 
 permissions:
@@ -48,7 +48,8 @@ jobs:
           if ('${{ github.event_name }}' -eq 'workflow_dispatch') { $v = '${{ github.event.inputs.version }}'.TrimStart('v') }
           else { $v = '' }   # Änderung des Workflows: nur Texte auffrischen
           if ($v) {
-            if ($v -notmatch '^\d+\.\d+\.\d+\.\d+$') { throw "Ungültige Version: $v" }
+            # ab 1.27 kurze Versionsnummer (Haupt.Neben), aeltere Versionen mit Datum (Haupt.Neben.Jahr.MonatTag)
+            if ($v -notmatch '^\d+\.\d+(\.\d+\.\d+)?$') { throw "Ungültige Version: $v" }
             if ($existing -notcontains $v) { $new = $v }
           }
           $refresh = if ($v) { @($existing | Where-Object { $_ -eq $v }) } else { $existing }
@@ -63,8 +64,12 @@ jobs:
           New-Item -ItemType Directory -Path 'notes' -Force | Out-Null
           $all = @('${{ steps.ver.outputs.new }}') + ('${{ steps.ver.outputs.refresh }}' -split ' ') | Where-Object { $_ }
           foreach ($ver in $all) {
-            # "Änderungen" = Zeilen mit "- " aus dem neuesten Commit, dessen Text die Version nennt
-            $sha = git log --format=%H -F --grep="$ver" -n 1
+            # "Änderungen" = Zeilen mit "- " aus dem neuesten Commit, dessen Titel genau diese Version nennt
+            # (1.27 darf nicht auf 1.270 oder 1.27.2026.1206 passen)
+            $genau = '^[0-9a-f]+ Profil Pilot ' + [regex]::Escape($ver) + '(?=[ :]|$)'
+            $sha = $null
+            $treffer = git log --format='%H %s' | Where-Object { $_ -match $genau } | Select-Object -First 1
+            if ($treffer) { $sha = $treffer.Split(' ')[0] }
             if (-not $sha) { $sha = git rev-parse HEAD }
             $body = git log -1 --format=%b $sha
             # Zeilen mit "- ": zuerst deutsch, nach einer Zeile "English:" englisch (ohne "English:" alles deutsch)

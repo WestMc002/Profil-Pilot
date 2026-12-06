@@ -64,9 +64,23 @@ namespace ProfilPilot
             }
         }
 
+        /// <summary>Volle Versionsnummer (Haupt.Neben.Jahr.MonatTag) für Vergleiche, Dateiversion und Fehlerprotokoll.</summary>
         public static string Version
         {
             get { return AppInfo.Version; }
+        }
+
+        /// <summary>Angezeigte Version: nur Haupt.Neben (z. B. 1.27); das Datum bleibt intern (Dateiversion, Tooltip im Info-Fenster).</summary>
+        public static string DisplayVersion
+        {
+            get { return ShortVersion(AppInfo.Version); }
+        }
+
+        /// <summary>"1.27.2026.1206" → "1.27"; kurze Nummern bleiben unverändert.</summary>
+        public static string ShortVersion(string version)
+        {
+            var parts = (version ?? "").Split('.');
+            return parts.Length > 2 ? parts[0] + "." + parts[1] : version ?? "";
         }
 
         /// <summary>Programm-Icon in der gewünschten Größe (in die EXE eingebettet, sonst Icon der EXE).</summary>
@@ -259,7 +273,7 @@ namespace ProfilPilot
 
                 // Versions-Plakette nach globaler Vorgabe: 12 neben dem Namen (sichtbarer Abstand zum letzten Buchstaben), Höhe 21,
                 // Schrift 10,5 px, Innenabstand je 8, senkrecht mittig zum Namen; Klick öffnet das Info-Fenster
-                string v = Texte.Get(TextId.VersionPill, Ui.Version);
+                string v = Texte.Get(TextId.VersionPill, Ui.DisplayVersion);
                 var vs = TextRenderer.MeasureText(g, v, fPill, Size.Empty, flags);
                 int ph = (int)Math.Round(21 * k), pw = vs.Width + (int)Math.Round(16 * k);
                 var r = new Rectangle(tx + ts.Width + (int)Math.Round(12 * k), top + (ts.Height - ph) / 2, pw, ph);
@@ -1028,15 +1042,18 @@ namespace ProfilPilot
                 Size = new Size(W, S(36))
             });
             y += S(38);
-            Controls.Add(new Label
+            // Angezeigt wird nur Haupt.Neben; die volle Nummer mit Datum steht im Tooltip
+            var versionLabel = new Label
             {
-                Text = Texte.Get(TextId.VersionPill, Ui.Version),
+                Text = Texte.Get(TextId.VersionPill, Ui.DisplayVersion),
                 Font = new Font("Segoe UI", 10.5f),
                 ForeColor = Ui.AccentText,
                 TextAlign = ContentAlignment.MiddleCenter,
                 Location = new Point(0, y),
                 Size = new Size(W, S(26))
-            });
+            };
+            Controls.Add(versionLabel);
+            new ModernToolTip().SetToolTip(versionLabel, Texte.Get(TextId.FullVersionTip, Ui.Version));
             y += S(40);
 
             // ---------- Karte mit Eckdaten ----------
@@ -1051,7 +1068,9 @@ namespace ProfilPilot
                 AutoInstall = () => false,
                 SetAutoInstall = on => { }
             } : Updates;
-            var card = new CardPanel(k) { Location = new Point(S(24), y), Size = new Size(W - S(48), S(140) + (updates != null ? S(49) + S(32) + (updates.AutoInstall != null ? S(32) : 0) : 0)) };
+            // Karte endet nach der Zeile „Updates“: „Automatisch prüfen“ und „Automatisch aktualisieren“ stehen nur noch in den
+            // Einstellungen (globale Vorgabe vom 03.12.2026, Referenz: Wake on LAN ab 1.113)
+            var card = new CardPanel(k) { Location = new Point(S(24), y), Size = new Size(W - S(48), S(140) + (updates != null ? S(49) : 0)) };
             _card = card;
             var table = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Ui.Card };
             table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(118)));
@@ -1126,18 +1145,16 @@ namespace ProfilPilot
 
         /// <summary>
         /// Zeile „Updates“ nach globaler Vorgabe (Referenz: Dock Pilot): Raster wie die Zeilen darüber, Symbol und Überschrift,
-        /// darunter eine kurze zweite Zeile (bei Fehlern mit aufklappbaren „Details“), Knopf rechts neben beiden Zeilen;
-        /// zwei Zeilenabstände tiefer „Automatisch prüfen“ mit Schalter.
+        /// darunter eine kurze zweite Zeile (bei Fehlern mit aufklappbaren „Details“), Knopf rechts neben beiden Zeilen.
+        /// „Automatisch prüfen“ und „Automatisch aktualisieren“ stehen seit 1.27 nur in den Einstellungen (Karte „Updates“);
+        /// ist die Prüfung aus, steht bei „Aktuell“ und „Noch nicht geprüft“ „Automatische Prüfung aus“ (Datum im Tooltip).
         /// </summary>
         private void AddUpdateRows(TableLayoutPanel t, UpdateHooks updates)
         {
             int row = t.RowCount;
-            bool withInstall = updates.AutoInstall != null;
-            t.RowCount = row + (withInstall ? 3 : 2);
+            t.RowCount = row + 1;
             var rowStyle = new RowStyle(SizeType.Absolute, S(49)); // uy … uy + S(49): Überschrift, zweite Zeile, ggf. Details
             t.RowStyles.Add(rowStyle);
-            t.RowStyles.Add(new RowStyle(SizeType.Absolute, S(32)));
-            if (withInstall) t.RowStyles.Add(new RowStyle(SizeType.Absolute, S(32)));
             t.Controls.Add(new Label
             {
                 Text = Texte.Get(TextId.Updates),
@@ -1235,7 +1252,7 @@ namespace ProfilPilot
                 box.Visible = open;
                 int d = want - boxHeight;
                 boxHeight = want;
-                rowStyle.Height = S(49) + boxHeight; // „Automatisch prüfen“ rückt mit
+                rowStyle.Height = S(49) + boxHeight;
                 GrowCard(d);
                 layout();
             };
@@ -1254,8 +1271,10 @@ namespace ProfilPilot
                 title.Text = st.Title;
                 title.ForeColor = st.Kind == UpdateKind.Available ? Ui.AccentText : st.Kind == UpdateKind.Checking ? Ui.Muted : Ui.Text;
                 tip.SetToolTip(title, st.Title);
-                detail.Text = st.Detail;
-                tip.SetToolTip(detail, st.Detail);
+                // automatische Prüfung aus: statt „Zuletzt geprüft …“ der Hinweis, warum nichts gefunden wird (Datum im Tooltip)
+                bool autoOff = updates.Auto != null && !updates.Auto() && (st.Kind == UpdateKind.Current || st.Kind == UpdateKind.Unknown && string.IsNullOrEmpty(st.Detail));
+                detail.Text = autoOff ? Texte.Get(TextId.AutoCheckOff) : st.Detail;
+                tip.SetToolTip(detail, autoOff && !string.IsNullOrEmpty(st.Detail) ? st.Detail : detail.Text);
                 moreText = st.More ?? "";
                 more.Visible = moreText.Length > 0;
                 bool available = st.Kind == UpdateKind.Available;
@@ -1284,56 +1303,6 @@ namespace ProfilPilot
             page.Click += (s, e) => { if (updates.OpenPage != null) updates.OpenPage(); };
             t.Controls.Add(cell, 1, row);
             show(updates.Status());
-
-            // Automatisch prüfen: Text bündig mit den Werten darüber, Schalter rechts
-            var autoCell = new Panel { Dock = DockStyle.Fill, BackColor = Ui.Card, Margin = new Padding(3, 0, 3, 0) };
-            var auto = new ModernCheck("", k) { Checked = updates.Auto(), BackColor = Ui.Card, Dock = DockStyle.Right, Width = S(46) };
-            var autoText = new Label
-            {
-                Text = Texte.Get(TextId.CheckAutomatically),
-                ForeColor = Ui.Text,
-                BackColor = Ui.Card,
-                Dock = DockStyle.Fill,
-                TextAlign = ContentAlignment.MiddleLeft,
-                AutoEllipsis = true,
-                Cursor = Cursors.Hand
-            };
-            autoText.Click += (s, e) => auto.Checked = !auto.Checked;
-            auto.CheckedChanged += (s, e) => updates.SetAuto(auto.Checked);
-            autoCell.Controls.Add(autoText);
-            autoCell.Controls.Add(auto);
-            t.Controls.Add(autoCell, 1, row + 1);
-
-            // Automatisch aktualisieren: direkt darunter, nur bedienbar, wenn „Automatisch prüfen“ an ist
-            if (!withInstall) return;
-            var instCell = new Panel { Dock = DockStyle.Fill, BackColor = Ui.Card, Margin = new Padding(3, 0, 3, 0) };
-            var inst = new ModernCheck("", k) { Checked = updates.AutoInstall(), BackColor = Ui.Card, Dock = DockStyle.Right, Width = S(46) };
-            var instText = new Label
-            {
-                Text = Texte.Get(TextId.UpdateAutomatically),
-                ForeColor = Ui.Text,
-                BackColor = Ui.Card,
-                Dock = DockStyle.Fill,
-                TextAlign = ContentAlignment.MiddleLeft,
-                AutoEllipsis = true,
-                Cursor = Cursors.Hand
-            };
-            string instTip = Texte.Get(TextId.AutoUpdateTip);
-            tip.SetToolTip(inst, instTip);
-            tip.SetToolTip(instText, instTip);
-            instText.Click += (s, e) => { if (inst.Enabled) inst.Checked = !inst.Checked; };
-            inst.CheckedChanged += (s, e) => { if (updates.SetAutoInstall != null) updates.SetAutoInstall(inst.Checked); };
-            Action sync = () =>
-            {
-                inst.Enabled = auto.Checked;
-                instText.ForeColor = auto.Checked ? Ui.Text : Ui.Disabled;
-                instText.Cursor = auto.Checked ? Cursors.Hand : Cursors.Default;
-            };
-            auto.CheckedChanged += (s, e) => sync();
-            sync();
-            instCell.Controls.Add(instText);
-            instCell.Controls.Add(inst);
-            t.Controls.Add(instCell, 1, row + 2);
         }
 
         private void AddRow(TableLayoutPanel t, ToolTip tip, string name, string value)

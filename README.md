@@ -34,8 +34,8 @@ Die Screenshots zeigen erfundene Beispieldaten. Sie entstehen automatisch beim E
 - **Vorsichtig beim Wiederherstellen** – vorhandene Dateien nur ersetzen, wenn die Sicherung neuer ist; Dateien werden erst vollständig geschrieben und dann ausgetauscht; Netzlaufwerke, Drucker und eigene Ordner nur nach ausdrücklicher Bestätigung
 - **Komplettes Profil (USMT)** – ScanState und LoadState mit Kontozuordnung (`/mu`), auf demselben PC mit Hardlinks in Minuten; für einen anderen PC mit Kennwort verschlüsselt (AES-256), mit Platzprüfung, Prüfung der Sicherung und wählbarem Umfang. USMT wird nicht mitgeliefert: Profil Pilot installiert es auf Knopfdruck direkt von Microsoft oder kopiert es aus einem vorhandenen Windows ADK
 - **Passwörter** – keine Entnahme aus den Browsern; die Seite „Vor dem Umzug“ führt zur Export- und Importfunktion des Browsers bzw. zur Synchronisierung
-- **Deutsch und Englisch** – Sprache automatisch nach Windows oder unter Einstellungen › Sprache; Anleitung als `Liesmich.txt` und `Readme.txt`
-- **Update-Prüfung** – sucht kurz nach jedem Start auf GitHub nach einer neuen Version; „Jetzt aktualisieren“ lädt sie herunter, ersetzt die EXE und startet neu (abschaltbar im Info-Fenster). Auf Wunsch „Automatisch aktualisieren“. Installiert werden nur Updates mit gültiger Signatur des Herausgebers (signiertes Manifest neben dem ZIP im Release)
+- **Deutsch und Englisch** – Sprache automatisch nach Windows oder unter Einstellungen › Allgemein › Sprache; Anleitung als `Liesmich.txt` und `Readme.txt`
+- **Update-Prüfung** – sucht kurz nach jedem Start auf GitHub nach einer neuen Version; „Jetzt aktualisieren“ lädt sie herunter, ersetzt die EXE und startet neu (abschaltbar unter Einstellungen › Updates). Auf Wunsch „Automatisch aktualisieren“. Installiert werden nur Updates mit gültiger Signatur des Herausgebers (signiertes Manifest neben dem ZIP im Release)
 
 ## Installation
 
@@ -49,7 +49,7 @@ Einstellungen und Protokolle liegen unter `%LOCALAPPDATA%\Profil Pilot`, der Pro
 ## Selbst kompilieren
 
 `Erstellen.bat` im Hauptordner ausführen. Sie nutzt den C#-Compiler aus dem .NET Framework 4, der bei Windows dabei ist – ein Visual Studio ist nicht nötig.
-Die Version (Haupt.Neben.Jahr.MonatTag) wird dabei automatisch hochgezählt, die bisherige EXE wird unter `Backup` gesichert; auf Nachfrage werden die Screenshots in `Screenshots` neu erstellt.
+Die Version wird dabei automatisch hochgezählt (angezeigt und im Release nur Haupt.Neben, z. B. 1.27; die Dateiversion der EXE trägt zusätzlich das Datum), die bisherige EXE wird unter `Backup` gesichert; auf Nachfrage werden die Screenshots in `Screenshots` neu erstellt.
 
 ## Projektaufbau
 

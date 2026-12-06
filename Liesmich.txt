@@ -106,7 +106,7 @@ Protokolle
 
 Jeder Lauf schreibt ein Protokoll in den Sicherungsordner („Protokoll Sichern.txt“
 bzw. „Protokoll Wiederherstellen.txt“) und nach
-%LOCALAPPDATA%\Profil Pilot\Protokolle (Einstellungen › Protokolle öffnen).
+%LOCALAPPDATA%\Profil Pilot\Protokolle (Einstellungen › Protokolle › Öffnen).
 
 Dazu kommt ein Umzugsbericht als HTML-Datei („Umzugsbericht Sichern.html“ bzw.
 „Umzugsbericht Wiederherstellen.html“): was übertragen wurde, Hinweise, Fehler
@@ -152,13 +152,37 @@ Technik
 - Einstellungen: %LOCALAPPDATA%\Profil Pilot\Einstellungen.ini
 
 
+Einstellungen und Fenster
+-------------------------
+
+„Einstellungen“ unten in der Navigation öffnet eine eigene Seite. Änderungen
+gelten erst mit „Speichern“, „Abbrechen“ (oder Esc) verwirft sie; wer die Seite
+mit ungespeicherten Änderungen verlässt, wird gefragt.
+
+- Allgemein: Sprache (siehe unten)
+- Hilfe und Protokolle: Anleitung, Protokollordner, Fehlerprotokoll, Info
+- Fenster: „Fensterposition merken“ und „Standardgröße“ › „Wiederherstellen“
+- Updates: „Automatisch prüfen“ und „Automatisch aktualisieren“
+
+„Beenden“ direkt darunter schließt Profil Pilot.
+
+Profil Pilot startet mittig auf dem Bildschirm, auf dem das Fenster zuletzt war,
+in der zuletzt benutzten Größe (auch maximiert); fehlt dieser Bildschirm, auf dem
+Bildschirm mit dem Mauszeiger. Mit „Fensterposition merken“ (Standard aus)
+startet es stattdessen an der zuletzt benutzten Stelle. Die Größe gilt
+unabhängig von der Anzeigeskalierung. Bis Version 1.26 wuchs das Fenster mit
+jedem Update um die Hinweisleiste; eine dadurch zu große Höhe wird beim ersten
+Start von 1.27 einmal auf die Standardhöhe begrenzt.
+
+
 Sprache
 -------
 
 Profil Pilot gibt es auf Deutsch und Englisch. Standard ist „Automatisch“: Deutsch,
 wenn die Anzeigesprache von Windows Deutsch ist, sonst Englisch. Ändern lässt sich
-das unter Einstellungen › Sprache (Automatisch, Deutsch, English); die neue
-Sprache gilt nach einem Neustart, den Profil Pilot gleich anbietet.
+das unter Einstellungen › Allgemein › Sprache (Automatisch, Deutsch, English); die
+neue Sprache gilt nach dem Speichern und einem Neustart, den Profil Pilot gleich
+anbietet.
 
 In der eingestellten Sprache erscheinen alle Fenster, Meldungen, das Protokoll im
 Fenster und der Umzugsbericht. Deutsch bleiben die Protokolldateien
@@ -167,7 +191,8 @@ Fehlerprotokoll, technische Details und die Namen der Ordner in der Sicherung �
 so passt eine Sicherung unabhängig von der Sprache zu jeder Version.
 
 Die Anleitung gibt es als Liesmich.txt (Deutsch) und Readme.txt (Englisch);
-Einstellungen › Anleitung öffnet die Datei der eingestellten Sprache. Beim
+Einstellungen › Anleitung › Öffnen (oder „Anleitung“ im Info-Fenster) öffnet die
+Datei der eingestellten Sprache. Beim
 ersten Update auf die zweisprachige Version kommt Readme.txt noch nicht mit,
 erst beim nächsten Update (oder sofort mit dem ZIP von GitHub).
 
@@ -333,9 +358,15 @@ EXE und Anleitungen und startet neu (Einstellungen und Sicherungen bleiben erhal
 Programmordner ohne Schreibrechte: Abfrage nach Administratorrechten).
 „Release-Seite“ öffnet GitHub, „Später“ blendet den Hinweis aus.
 
-Info-Fenster (Klick auf die Version): Stand der letzten Prüfung, „Jetzt prüfen“
-(bei neuer Version „Aktualisieren“), „Automatisch prüfen“ und „Automatisch
-aktualisieren“.
+Info-Fenster (Klick auf die Version): Stand der letzten Prüfung und „Jetzt
+prüfen“ (bei neuer Version „Aktualisieren“). „Automatisch prüfen“ und
+„Automatisch aktualisieren“ stehen unter Einstellungen › Updates; ist die
+Prüfung aus, zeigt das Info-Fenster „Automatische Prüfung aus“ (das Datum der
+letzten Prüfung steht im Tooltip).
+
+Versionsnummer: Angezeigt wird ab 1.27 nur Haupt- und Nebenversion (z. B. 1.27);
+die vollständige Nummer mit Datum steht im Tooltip der Version im Info-Fenster
+und in den Dateieigenschaften der EXE.
 
 „Automatisch aktualisieren“ (Standard aus, nur zusammen mit „Automatisch
 prüfen“): Findet die automatische Prüfung eine neue Version, wird sie ohne

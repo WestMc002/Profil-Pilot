@@ -21,16 +21,17 @@ namespace ProfilPilot
         private readonly SignatureFooter _footer;
         private readonly Panel _nav, _navSpacer, _content;
         private readonly Label _title;
-        private readonly NavButton _navMenu, _navPin, _navPrep, _navBackup, _navRestore, _navUsmt, _navMore;
+        private readonly NavButton _navMenu, _navPin, _navPrep, _navBackup, _navRestore, _navUsmt, _navMore, _navExit;
         private readonly PrepPage _prep;
         private readonly BackupPage _backup;
         private readonly RestorePage _restore;
         private readonly UsmtPage _usmt;
+        private readonly SettingsPage _settings;
         private readonly ModernToolTip _tip = new ModernToolTip();
         private readonly System.Windows.Forms.Timer _navTimer = new System.Windows.Forms.Timer { Interval = 400 };
         private readonly System.Windows.Forms.Timer _navHover = new System.Windows.Forms.Timer { Interval = 400 };
-        private Page _current;
-        private bool _navOpen, _navMenuOpen, _userNavigated, _closeWhenDone;
+        private Page _current, _previous;
+        private bool _navOpen, _userNavigated, _closeWhenDone;
         private readonly bool _demo;
         /// <summary>
         /// Läuft mit Administratorrechten (Neustart für USMT): nur die USMT-Seite. Kopiermodus, „Vor dem Umzug“ und alle
@@ -92,11 +93,14 @@ namespace ProfilPilot
             _backup = new BackupPage(this, k) { Dock = DockStyle.Fill, Visible = false };
             _restore = new RestorePage(this, k) { Dock = DockStyle.Fill, Visible = false };
             _usmt = new UsmtPage(this, k, usmtSid) { Dock = DockStyle.Fill, Visible = false };
+            _settings = new SettingsPage(this, k) { Dock = DockStyle.Fill, Visible = false };
+            WireSettings();
             _content = new Panel { Dock = DockStyle.Fill, BackColor = Ui.Back, Padding = new Padding(S(4), S(4), S(4), 0) };
             _content.Controls.Add(_prep);
             _content.Controls.Add(_backup);
             _content.Controls.Add(_restore);
             _content.Controls.Add(_usmt);
+            _content.Controls.Add(_settings);
             _content.Controls.Add(_title);
 
             // ---------- Update-Hinweis und Meldungen (oberhalb des Seitentitels) ----------
@@ -142,11 +146,13 @@ namespace ProfilPilot
             _navBackup = AddNav(Texte.Get(TextId.NavBackup), MenuHelper.Upload, () => { _userNavigated = true; ShowPage(_backup); });
             _navRestore = AddNav(Texte.Get(TextId.NavRestore), MenuHelper.Download, () => { _userNavigated = true; ShowPage(_restore); });
             _navUsmt = AddNav(Texte.Get(TextId.NavUsmt), MenuHelper.Sync, () => { _userNavigated = true; ShowPage(_usmt); });
-            _navMore = AddNav(Texte.Get(TextId.NavSettings), MenuHelper.Settings, ShowSettingsMenu);
+            // unten: „Einstellungen“ öffnet eine eigene Seite, direkt darunter „Beenden“ (globale Vorgabe vom 03.12.2026)
+            _navMore = AddNav(Texte.Get(TextId.NavSettings), MenuHelper.Settings, () => { _userNavigated = true; ShowPage(_settings); });
+            _navExit = AddNav(Texte.Get(TextId.NavExit), MenuHelper.Power, Close);
             _nav.Resize += (s, e) => LayoutNav();
             _navTimer.Tick += (s, e) =>
             {
-                if (!_navOpen || Prefs.NavPinned || _nav.Capture || _navMenuOpen || !Visible) return;
+                if (!_navOpen || Prefs.NavPinned || _nav.Capture || !Visible) return;
                 if (!_nav.RectangleToScreen(_nav.ClientRectangle).Contains(Cursor.Position)) { _navOpen = false; ApplyNav(); }
             };
             _navTimer.Start();
@@ -171,13 +177,49 @@ namespace ProfilPilot
             _navOpen = Prefs.NavPinned;
             ApplyNav();
 
-            // ---------- Fenstergröße ----------
+            // ---------- Fenstergröße und -position (globale Vorgabe vom 03.12.2026, Referenz: Wake on LAN ab 1.113) ----------
             MinimumSize = new Size(S(900), S(620));
-            var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
-            int w = Prefs.WindowWidth > 0 ? Prefs.WindowWidth : S(1180);
-            int h = Prefs.WindowHeight > 0 ? Prefs.WindowHeight : S(900);
-            Size = new Size(Math.Min(w, wa.Width), Math.Min(h, wa.Height));
-            Location = new Point(wa.X + Math.Max(0, (wa.Width - Width) / 2), wa.Y + Math.Max(0, (wa.Height - Height) / 2));
+            bool keep = !_demo && Prefs.WindowWidth > 0 && Prefs.WindowHeight > 0;
+            int w = keep ? Prefs.WindowWidth : S(DefaultWidth);
+            int h = keep ? Prefs.WindowHeight : S(DefaultHeight);
+            // Layout 1 (ab 1.27): bis 1.26 wuchs das Fenster mit jedem Update um die Hinweisleiste und blieb so gespeichert –
+            // einmalig höchstens auf die Standardhöhe begrenzen (eine kleinere gespeicherte Höhe und die Breite bleiben)
+            if (keep && Prefs.LayoutVersion < 1) h = Math.Min(h, S(DefaultHeight));
+            // Größe skalierungsunabhängig: bei anderer Anzeigeskalierung als beim Speichern umrechnen
+            if (keep && Prefs.WindowScale > 0 && Prefs.WindowScale != ScalePercent)
+            {
+                w = (int)Math.Round(w * (double)ScalePercent / Prefs.WindowScale);
+                h = (int)Math.Round(h * (double)ScalePercent / Prefs.WindowScale);
+            }
+            // immer mittig – auf dem Bildschirm, auf dem das Fenster zuletzt war; fehlt er (oder beim ersten Start):
+            // auf dem Bildschirm mit dem Mauszeiger
+            Screen screen = Screen.FromPoint(Cursor.Position);
+            if (!_demo && !string.IsNullOrEmpty(Prefs.WindowScreen))
+                foreach (var sc in Screen.AllScreens)
+                    if (string.Equals(sc.DeviceName, Prefs.WindowScreen, StringComparison.OrdinalIgnoreCase)) { screen = sc; break; }
+            var wa = screen.WorkingArea;
+            Size = new Size(Math.Max(MinimumSize.Width, Math.Min(w, wa.Width)), Math.Max(MinimumSize.Height, Math.Min(h, wa.Height)));
+            Location = new Point(wa.X + (wa.Width - Width) / 2, wa.Y + (wa.Height - Height) / 2);
+            // „Fensterposition merken“: an der gespeicherten Stelle (relativ zum Bildschirm), ganz im Arbeitsbereich gehalten;
+            // nur wenn der gespeicherte Bildschirm noch da ist, sonst mittig wie oben
+            if (keep && Prefs.WindowRememberPosition && string.Equals(screen.DeviceName, Prefs.WindowScreen, StringComparison.OrdinalIgnoreCase))
+            {
+                double f = Prefs.WindowScale > 0 ? (double)ScalePercent / Prefs.WindowScale : 1;
+                int x = wa.X + (int)Math.Round(Prefs.WindowX * f), y = wa.Y + (int)Math.Round(Prefs.WindowY * f);
+                x = Math.Max(wa.Left, Math.Min(x, wa.Right - Width));
+                y = Math.Max(wa.Top, Math.Min(y, wa.Bottom - Height));
+                Location = new Point(x, y);
+            }
+            if (keep && Prefs.WindowMaximized) WindowState = FormWindowState.Maximized;
+            // auch beim Ziehen speichern (kurz danach), damit nach einem Absturz nicht die alte Größe zurückkommt
+            _sizeSave.Tick += (s, e) => { _sizeSave.Stop(); SaveWindowSize(); };
+            ResizeEnd += (s, e) => { if (!_demo) { _sizeSave.Stop(); _sizeSave.Start(); } };
+            SizeChanged += (s, e) =>
+            {
+                if (_demo || !IsHandleCreated || WindowState == _lastState) return;
+                _lastState = WindowState; // Maximieren/Wiederherstellen
+                if (WindowState != FormWindowState.Minimized) { _sizeSave.Stop(); _sizeSave.Start(); }
+            };
 
             bool usmtStart = usmtSid != null || ElevatedMode;
             _userNavigated = usmtStart;
@@ -197,6 +239,66 @@ namespace ProfilPilot
         }
 
         private int S(float v) { return (int)Math.Round(v * k); }
+
+        // ================================================================== Fenstergröße
+
+        private const int DefaultWidth = 1180, DefaultHeight = 900;
+        private readonly System.Windows.Forms.Timer _sizeSave = new System.Windows.Forms.Timer { Interval = 1000 };
+        private FormWindowState _lastState = FormWindowState.Normal;
+        private int ScalePercent { get { return (int)Math.Round(k * 100); } }
+        /// <summary>Um so viel ist das Fenster für die Hinweisleiste gewachsen (zählt nicht zur gespeicherten Größe).</summary>
+        private int _barGrow;
+
+        /// <summary>„Standardgröße wiederherstellen“: Standardgröße, mittig auf dem aktuellen Bildschirm.</summary>
+        private void ResetWindowSize()
+        {
+            WindowState = FormWindowState.Normal;
+            _barGrow = 0;
+            var wa = Screen.FromControl(this).WorkingArea;
+            Size = new Size(Math.Min(S(DefaultWidth), wa.Width), Math.Min(S(DefaultHeight) + (_updateHost.Visible ? _updateHost.Height : 0), wa.Height));
+            if (_updateHost.Visible) _barGrow = Math.Max(0, Height - S(DefaultHeight));
+            Location = new Point(wa.X + (wa.Width - Width) / 2, wa.Y + (wa.Height - Height) / 2);
+            SaveWindowSize();
+        }
+
+        /// <summary>
+        /// Normale Größe (ohne Hinweisleiste), maximiert, Bildschirm und Lage speichern. Beim Schließen, vor dem Update-Neustart
+        /// und etwa 1 s nach einer Größenänderung oder Verschiebung; nur lokal, nie in den Screenshots.
+        /// </summary>
+        private void SaveWindowSize()
+        {
+            if (_demo) return;
+            bool changed = false;
+            // minimiert: Bildschirm und „maximiert“ nicht aus dem minimierten Zustand ablesen, die bisherigen Werte bleiben
+            if (WindowState != FormWindowState.Minimized && IsHandleCreated)
+            {
+                bool maximized = WindowState == FormWindowState.Maximized;
+                var normal = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+                var scr = maximized ? Screen.FromControl(this) : Screen.FromRectangle(normal);
+                string screen = scr.DeviceName;
+                int x = normal.X - scr.WorkingArea.X, y = normal.Y - scr.WorkingArea.Y;
+                if (maximized != Prefs.WindowMaximized || !string.Equals(screen, Prefs.WindowScreen, StringComparison.Ordinal) ||
+                    x != Prefs.WindowX || y != Prefs.WindowY)
+                {
+                    Prefs.WindowMaximized = maximized;
+                    Prefs.WindowScreen = screen;
+                    Prefs.WindowX = x;
+                    Prefs.WindowY = y;
+                    changed = true;
+                }
+            }
+            if (ScalePercent != Prefs.WindowScale) { Prefs.WindowScale = ScalePercent; changed = true; }
+            var size = WindowState == FormWindowState.Normal ? Size : RestoreBounds.Size;
+            // ohne die Höhe der Hinweisleiste speichern, sonst kommt das Fenster nach dem Update-Neustart größer zurück
+            if (_barGrow > 0) size = new Size(size.Width, Math.Max(MinimumSize.Height, size.Height - _barGrow));
+            if (changed || size.Width != Prefs.WindowWidth || size.Height != Prefs.WindowHeight || Prefs.LayoutVersion != Settings.CurrentLayout)
+            {
+                Prefs.LayoutVersion = Settings.CurrentLayout;
+                Prefs.WindowWidth = size.Width;
+                Prefs.WindowHeight = size.Height;
+                SavePrefs();
+            }
+        }
 
         // ================================================================== Vorgänge
 
@@ -294,11 +396,14 @@ namespace ProfilPilot
                 }
                 return;
             }
-            if (WindowState == FormWindowState.Normal)
+            // ungespeicherte Einstellungen: nachfragen (nicht beim Beenden für ein Update oder einen Neustart)
+            if (!_exitForUpdate && e.CloseReason == CloseReason.UserClosing && !ConfirmLeaveSettings())
             {
-                Prefs.WindowWidth = Width;
-                Prefs.WindowHeight = Height;
+                e.Cancel = true;
+                return;
             }
+            _sizeSave.Stop();
+            SaveWindowSize();
             SavePrefs();
             _backup.Shutdown();
             base.OnFormClosing(e);
@@ -339,7 +444,7 @@ namespace ProfilPilot
                 if (result != null && result.StartsWith("OK"))
                 {
                     string v = result.Substring(2).Trim();
-                    SetNotice(Texte.Get(TextId.UpdateInstalledNotice, v), Ui.Green);
+                    SetNotice(Texte.Get(TextId.UpdateInstalledNotice, Ui.ShortVersion(v)), Ui.Green);
                     ErrorLog.Add("Update", "Update auf Version " + v + " installiert");
                 }
                 else if (result != null && result.StartsWith("ZURUECK"))
@@ -453,8 +558,8 @@ namespace ProfilPilot
             string last = Prefs.UpdateLast == DateTime.MinValue ? "" : Texte.Get(TextId.LastChecked, Texte.Date(Prefs.UpdateLast));
             if (_updateError != null && _updateError.Kind == UpdateKind.Failed) return _updateError;
             if (_update != null && _update.Problem != null)
-                return new UpdateStatus(UpdateKind.Available, Texte.Get(TextId.VersionAvailable, _update.Version), _update.Problem) { More = _update.ProblemDetail ?? "" };
-            if (_update != null) return new UpdateStatus(UpdateKind.Available, Texte.Get(TextId.VersionAvailable, _update.Version), last);
+                return new UpdateStatus(UpdateKind.Available, Texte.Get(TextId.VersionAvailable, Ui.ShortVersion(_update.Version)), _update.Problem) { More = _update.ProblemDetail ?? "" };
+            if (_update != null) return new UpdateStatus(UpdateKind.Available, Texte.Get(TextId.VersionAvailable, Ui.ShortVersion(_update.Version)), last);
             if (_updateError != null) return _updateError;
             if (Prefs.UpdateLast == DateTime.MinValue) return new UpdateStatus(UpdateKind.Unknown, Texte.Get(TextId.NotCheckedYet), "");
             return new UpdateStatus(UpdateKind.Current, Texte.Get(TextId.UpToDate), last);
@@ -513,7 +618,7 @@ namespace ProfilPilot
             show = show && _update != null;
             if (show)
             {
-                _updateBar.Text = Texte.Get(TextId.UpdateBarText, _update.Version, Ui.Version);
+                _updateBar.Text = Texte.Get(TextId.UpdateBarText, Ui.ShortVersion(_update.Version), Ui.DisplayVersion);
                 string blocker = UpdateCheck.InstallBlocker();
                 if (blocker == null && _update.Problem != null)
                     blocker = Texte.Get(TextId.UpdateNotInstalledBecause, _update.Problem, _update.ProblemDetail);
@@ -529,12 +634,18 @@ namespace ProfilPilot
             }
             if (show == _updateHost.Visible) return;
             _updateHost.Visible = show;
-            // Fenster um die Leiste vergrößern, soweit der Bildschirm reicht
+            // Fenster um die Leiste vergrößern, soweit der Bildschirm reicht, und beim Ausblenden um genau diesen Betrag wieder
+            // verkleinern; sonst wuchs das Fenster mit jedem Update, weil die Größe gespeichert wird (globale Vorgabe vom 03.12.2026)
             if (show && WindowState == FormWindowState.Normal)
             {
                 var wa = Screen.FromControl(this).WorkingArea;
                 int grow = Math.Min(_updateHost.Height, wa.Bottom - Bottom);
-                if (grow > 0) Height += grow;
+                if (grow > 0) { Height += grow; _barGrow = grow; }
+            }
+            else if (!show && _barGrow > 0)
+            {
+                if (WindowState == FormWindowState.Normal) Height = Math.Max(MinimumSize.Height, Height - _barGrow);
+                _barGrow = 0;
             }
         }
 
@@ -547,6 +658,7 @@ namespace ProfilPilot
         private bool BusyForUpdate()
         {
             if (Busy) return true;
+            if (_settings.HasChanges) return true; // ungespeicherte Einstellungen nicht verwerfen
             foreach (Form f in Application.OpenForms)
                 if (f.Visible && f.Modal) return true;
             return false;
@@ -613,7 +725,7 @@ namespace ProfilPilot
             if (!automatic && !InstallNow && UpdateCheck.OnlyElevationBlocks(info))
             {
                 // nicht mit Administratorrechten aktualisieren, sondern mit normalen Rechten neu starten und dort installieren
-                if (MessageBox.Show(this, Texte.Get(TextId.ElevatedUpdateQuestion, info.Version),
+                if (MessageBox.Show(this, Texte.Get(TextId.ElevatedUpdateQuestion, Ui.ShortVersion(info.Version)),
                     Texte.Get(TextId.UpdateTitle), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
                 if (Busy) return; // während der Rückfrage gestartet
                 if (UpdateCheck.RestartUnelevated(false))
@@ -632,7 +744,7 @@ namespace ProfilPilot
                     OpenReleasePage();
                 return;
             }
-            if (!automatic && MessageBox.Show(this, Texte.Get(TextId.UpdateQuestion, info.Version), Texte.Get(TextId.UpdateTitle), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            if (!automatic && MessageBox.Show(this, Texte.Get(TextId.UpdateQuestion, Ui.ShortVersion(info.Version)), Texte.Get(TextId.UpdateTitle), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             if (Busy) return; // während der Rückfrage gestartet
             // ab hier startet kein neuer Vorgang mehr (Regel „Hintergrundarbeit vor dem Beenden“); unmittelbar vor dem Start
             // des Update-Skripts wird noch einmal geprüft
@@ -643,8 +755,8 @@ namespace ProfilPilot
             string barText = _updateBar.Text;
             try
             {
-                _updateBar.Text = Texte.Get(TextId.DownloadingVersion, info.Version);
-                await UpdateCheck.Install(info, percent => Post(() => _updateBar.Text = Texte.Get(TextId.DownloadingVersionPercent, info.Version, percent)), false);
+                _updateBar.Text = Texte.Get(TextId.DownloadingVersion, Ui.ShortVersion(info.Version));
+                await UpdateCheck.Install(info, percent => Post(() => _updateBar.Text = Texte.Get(TextId.DownloadingVersionPercent, Ui.ShortVersion(info.Version), percent)), false);
                 ErrorLog.Add("Update", "Update auf Version " + info.Version + " wird " + (automatic ? "automatisch " : "") + "installiert");
                 _exitForUpdate = true; // wirklich beenden – das Skript wartet darauf und startet neu
                 Close();
@@ -683,11 +795,17 @@ namespace ProfilPilot
 
         private void ShowPage(Page page)
         {
-            if (ElevatedMode) page = _usmt; // mit Adminrechten nur USMT
+            if (ElevatedMode && page != _settings) page = _usmt; // mit Adminrechten nur USMT (und die Einstellungen)
             CloseNav();
+            // Seite „Einstellungen“ mit ungespeicherten Änderungen verlassen: nachfragen (globale Vorgabe Einstellungsseiten)
+            if (_current == _settings && page != _settings)
+            {
+                if (!ConfirmLeaveSettings()) { SelectNav(); return; }
+            }
             if (_current != page)
             {
                 SuspendLayout();
+                if (_current != null && _current != _settings) _previous = _current;
                 if (_current != null) _current.Visible = false;
                 _current = page;
                 _title.Text = page.Title;
@@ -696,11 +814,31 @@ namespace ProfilPilot
                 ResumeLayout(true);
                 page.Arrange();
             }
-            _navPrep.Selected = page == _prep;
-            _navBackup.Selected = page == _backup;
-            _navRestore.Selected = page == _restore;
-            _navUsmt.Selected = page == _usmt;
+            SelectNav();
             _nav.BringToFront();
+        }
+
+        private void SelectNav()
+        {
+            _navPrep.Selected = _current == _prep;
+            _navBackup.Selected = _current == _backup;
+            _navRestore.Selected = _current == _restore;
+            _navUsmt.Selected = _current == _usmt;
+            _navMore.Selected = _current == _settings;
+        }
+
+        /// <summary>
+        /// Ungespeicherte Änderungen auf der Seite „Einstellungen“: „Änderungen verwerfen?“ (Vorauswahl „Nein“). true = weiter
+        /// (keine Änderungen oder verworfen, dann sind die Werte zurückgesetzt), false = auf der Seite bleiben.
+        /// </summary>
+        private bool ConfirmLeaveSettings()
+        {
+            if (_settings == null || !_settings.HasChanges) return true;
+            if (_current != _settings) ShowPage(_settings);
+            if (MessageBox.Show(this, Texte.Get(TextId.UnsavedLeave, _settings.Title), Ui.AppName,
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return false;
+            _settings.LoadValues(Prefs);
+            return true;
         }
 
         // Screenshots (Demo.cs)
@@ -711,42 +849,88 @@ namespace ProfilPilot
             ShowPage(page == "vorbereitung" ? (Page)_prep : page == "wiederherstellen" ? (Page)_restore : page == "usmt" ? (Page)_usmt : _backup);
         }
 
-        private void ShowSettingsMenu()
+        /// <summary>
+        /// Seite „Einstellungen“ (ersetzt seit 1.27 das Menü über dem Zahnrad): Schalter gelten erst mit „Speichern“;
+        /// Anleitung, Protokolle, Info und „Standardgröße wiederherstellen“ wirken sofort.
+        /// </summary>
+        private void WireSettings()
         {
-            CloseNav();
-            var current = _current == _prep ? _navPrep : _current == _restore ? _navRestore : _current == _usmt ? _navUsmt : _navBackup;
-            current.Selected = false;
-            _navMore.Selected = true;
-            _navMenuOpen = true;
-            var b = new ModernMenuBuilder(this);
-            var menu = b.CreateMenu();
-            menu.Items.Add(b.Item(Texte.Get(TextId.AboutApp, Ui.AppName), MenuHelper.Info, () => AboutDialog.ShowFor(this)));
-            menu.Items.Add(b.Item(Texte.Get(TextId.Manual), MenuHelper.Document, () =>
+            _settings.OpenManual = () =>
             {
                 string p = ManualPath;
                 if (File.Exists(p)) Ui.Open(p);
                 else MessageBox.Show(this, Texte.Get(TextId.ManualNotFound, Path.GetFileName(p)), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }));
-            menu.Items.Add(LanguageMenu(b));
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(b.Item(Texte.Get(TextId.OpenLogs), MenuHelper.Folder, () =>
+            };
+            _settings.OpenLogs = () =>
             {
                 try { Directory.CreateDirectory(Settings.LogFolder); } catch { }
                 Shell.OpenFolder(Settings.LogFolder);
-            }));
-            menu.Items.Add(b.Item(Texte.Get(TextId.ErrorLogMenu), MenuHelper.Document, () =>
+            };
+            _settings.OpenErrorLog = () =>
             {
                 if (File.Exists(ErrorLog.FilePath)) Shell.OpenText(ErrorLog.FilePath);
                 else MessageBox.Show(this, Texte.Get(TextId.ErrorLogEmpty), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }));
-            menu.Closed += (s, e) =>
-            {
-                _navMenuOpen = false;
-                if (!_navMore.IsDisposed) _navMore.Selected = false;
-                if (!current.IsDisposed) current.Selected = true;
-                BeginInvoke(new Action(menu.Dispose));
             };
-            MenuHelper.ShowOnScreen(menu, _navMore, new Point(_navMore.Width + S(4), _navMore.Height), ToolStripDropDownDirection.AboveRight);
+            _settings.ShowAbout = () => AboutDialog.ShowFor(this);
+            _settings.ResetSize = ResetWindowSize;
+            _settings.Cancelled = () =>
+            {
+                _settings.LoadValues(Prefs);
+                ShowPage(_previous ?? (ElevatedMode ? (Page)_usmt : _backup));
+            };
+            _settings.Saved = v =>
+            {
+                var old = new SettingsValues { Language = Prefs.Language, RememberPosition = Prefs.WindowRememberPosition,
+                    UpdateCheck = Prefs.UpdateCheck, UpdateAutoInstall = Prefs.UpdateAutoInstall };
+                Prefs.Language = v.Language;
+                Prefs.WindowRememberPosition = v.RememberPosition;
+                Prefs.UpdateCheck = v.UpdateCheck;
+                Prefs.UpdateAutoInstall = v.UpdateAutoInstall;
+                if (!_demo)
+                {
+                    try { Prefs.Save(); }
+                    catch (Exception ex)
+                    {
+                        Prefs.Language = old.Language;
+                        Prefs.WindowRememberPosition = old.RememberPosition;
+                        Prefs.UpdateCheck = old.UpdateCheck;
+                        Prefs.UpdateAutoInstall = old.UpdateAutoInstall;
+                        return Texte.Get(TextId.SaveFailed, ex.Message);
+                    }
+                }
+                if (v.UpdateAutoInstall && !old.UpdateAutoInstall && _update != null) Post(TryAutoUpdate); // schon eine neue Version bekannt
+                // neue Sprache: erst nach dem Speichern der Seite fragen (sonst zählt die Seite noch als geändert)
+                if (v.Language != old.Language && Texte.ResolveLanguage(v.Language) != Texte.Language) Post(OfferLanguageRestart);
+                return null;
+            };
+        }
+
+        /// <summary>Neue Sprache gilt nach einem Neustart: anbieten (mit Adminrechten, im Vorgang oder in den Screenshots beim nächsten Start).</summary>
+        private void OfferLanguageRestart()
+        {
+            if (_demo || ElevatedMode || Busy)
+            {
+                MessageBox.Show(this, Texte.Get(TextId.LanguageNextStart), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (MessageBox.Show(this, Texte.Get(TextId.LanguageRestartQuestion), Ui.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            if (Busy) return; // während der Rückfrage gestartet
+            try
+            {
+                // die neue Instanz wartet über die Einzelinstanz-Sperre, bis diese beendet ist („--neustart“)
+                var psi = new ProcessStartInfo(Application.ExecutablePath, "--neustart")
+                {
+                    UseShellExecute = false,
+                    WorkingDirectory = Application.StartupPath
+                };
+                using (Process.Start(psi)) { }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, Texte.Get(TextId.RestartFailed, ex.Message), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            Close();
         }
 
         /// <summary>
@@ -763,54 +947,6 @@ namespace ProfilPilot
                 string other = Path.Combine(Application.StartupPath, german ? "Readme.txt" : "Liesmich.txt");
                 return File.Exists(other) ? other : path;
             }
-        }
-
-        /// <summary>Untermenü „Sprache“: Automatisch (mit der erkannten Sprache), Deutsch, English. Gilt nach einem Neustart.</summary>
-        private ToolStripMenuItem LanguageMenu(ModernMenuBuilder b)
-        {
-            var parent = b.Item(Texte.Get(TextId.Language), MenuHelper.Globe, null);
-            foreach (UiLanguage option in new[] { UiLanguage.Auto, UiLanguage.DE, UiLanguage.EN })
-            {
-                UiLanguage selection = option;
-                string label = option == UiLanguage.DE ? "Deutsch" : option == UiLanguage.EN ? "English"
-                    : Texte.Get(TextId.LanguageAuto, Texte.ResolveLanguage(UiLanguage.Auto) == UiLanguage.DE ? "Deutsch" : "English");
-                var item = b.Item(label, '\0', () => ChangeLanguage(selection));
-                item.Radio = true;
-                item.Checked = Prefs.Language == option;
-                parent.DropDownItems.Add(item);
-            }
-            b.StyleDropDown(parent);
-            return parent;
-        }
-
-        private void ChangeLanguage(UiLanguage selection)
-        {
-            if (Prefs.Language == selection) return;
-            Prefs.Language = selection;
-            SavePrefs();
-            if (Texte.ResolveLanguage(selection) == Texte.Language) return; // gleiche Sprache, nur die Einstellung geändert
-            if (_demo || ElevatedMode || Busy)
-            {
-                MessageBox.Show(this, Texte.Get(TextId.LanguageNextStart), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-            if (MessageBox.Show(this, Texte.Get(TextId.LanguageRestartQuestion), Ui.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-            if (Busy) return; // während der Rückfrage gestartet
-            try
-            {
-                var psi = new ProcessStartInfo(Application.ExecutablePath, "--neustart")
-                {
-                    UseShellExecute = false,
-                    WorkingDirectory = Application.StartupPath
-                };
-                using (Process.Start(psi)) { }
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, Texte.Get(TextId.RestartFailed, ex.Message), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-            Close();
         }
 
         // ================================================================== Navigation (wie Wake on LAN)
@@ -847,7 +983,7 @@ namespace ProfilPilot
 
         private void ApplyNav()
         {
-            if (_nav == null || _footer == null || _header == null || _navMore == null) return;
+            if (_nav == null || _footer == null || _header == null || _navMore == null || _navExit == null) return;
             bool pinned = Prefs.NavPinned;
             bool open = pinned || _navOpen;
             int full = S(230), compact = S(68);
@@ -867,7 +1003,7 @@ namespace ProfilPilot
 
         private void LayoutNav()
         {
-            if (_navMore == null) return;
+            if (_navMore == null || _navExit == null) return;
             int x = S(10), w = _nav.Width - S(20), h = S(40);
             int y = S(4);
             _navMenu.SetBounds(x, y, S(48), h);
@@ -882,7 +1018,9 @@ namespace ProfilPilot
                 b.SetBounds(x, y, w, h);
                 y += h + S(4);
             }
-            _navMore.SetBounds(x, _nav.Height - S(14) - h, w, h);
+            // unten „Einstellungen“, direkt darunter „Beenden“
+            _navExit.SetBounds(x, _nav.Height - S(14) - h, w, h);
+            _navMore.SetBounds(x, _navExit.Top - S(4) - h, w, h);
         }
     }
 

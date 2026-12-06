@@ -354,6 +354,7 @@ namespace ProfilPilot
         public const char Monitor = '\uE7F4';
         public const char Checklist = '\uE9D5';
         public const char Cloud = '\uE753';
+        public const char ResetSize = '\uE73F'; // BackToWindow
 
         internal static string IconFont()
         {

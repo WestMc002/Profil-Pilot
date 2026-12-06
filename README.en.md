@@ -34,8 +34,8 @@ The screenshots show made-up sample data in the German interface. They are creat
 - **Careful restore** – existing files are only replaced if the backup is newer; files are written completely first and then swapped; network drives, printers and your own folders only after explicit confirmation
 - **Complete profile (USMT)** – ScanState and LoadState with account mapping (`/mu`), on the same PC with hard links in minutes; for another PC encrypted with a password (AES-256), with a space check, verification of the backup and selectable scope. USMT is not included: Profil Pilot installs it directly from Microsoft at the push of a button or copies it from an existing Windows ADK
 - **Passwords** – nothing is extracted from the browsers; the page “Before the move” leads to the browser's export and import function or to sync
-- **German and English** – language automatically follows Windows or can be set under Settings › Language; manual as `Liesmich.txt` and `Readme.txt`
-- **Update check** – checks GitHub for a new version shortly after each start; “Update now” downloads it, replaces the EXE and restarts (can be turned off in the About window). Optionally “Update automatically”. Only updates with a valid publisher signature are installed (signed manifest next to the ZIP in the release)
+- **German and English** – language automatically follows Windows or can be set under Settings › General › Language; manual as `Liesmich.txt` and `Readme.txt`
+- **Update check** – checks GitHub for a new version shortly after each start; “Update now” downloads it, replaces the EXE and restarts (can be turned off under Settings › Updates). Optionally “Update automatically”. Only updates with a valid publisher signature are installed (signed manifest next to the ZIP in the release)
 
 ## Installation
 
@@ -49,7 +49,7 @@ Settings and logs are stored under `%LOCALAPPDATA%\Profil Pilot`; the program fo
 ## Build it yourself
 
 Run `Erstellen.bat` in the main folder. It uses the C# compiler of .NET Framework 4, which comes with Windows – no Visual Studio needed.
-The version (major.minor.year.monthday) is incremented automatically, the previous EXE is kept under `Backup`; on request, the screenshots in `Screenshots` are created again.
+The version is incremented automatically (shown and used in the release as major.minor only, e.g. 1.27; the EXE file version also carries the date), the previous EXE is kept under `Backup`; on request, the screenshots in `Screenshots` are created again.
 
 ## Project structure
 

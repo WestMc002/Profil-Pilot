@@ -106,7 +106,7 @@ Logs
 
 Each run writes a log to the backup folder (“Protokoll Sichern.txt” or
 “Protokoll Wiederherstellen.txt”) and to
-%LOCALAPPDATA%\Profil Pilot\Protokolle (Settings › Open logs).
+%LOCALAPPDATA%\Profil Pilot\Protokolle (Settings › Logs › Open).
 
 In addition there is a migration report as an HTML file (“Umzugsbericht
 Sichern.html” or “Umzugsbericht Wiederherstellen.html”): what was transferred,
@@ -150,13 +150,37 @@ Technical details
 - Settings: %LOCALAPPDATA%\Profil Pilot\Einstellungen.ini
 
 
+Settings and window
+-------------------
+
+“Settings” at the bottom of the navigation opens a page of its own. Changes take
+effect only with “Save”; “Cancel” (or Esc) discards them. Leaving the page with
+unsaved changes asks first.
+
+- General: language (see below)
+- Help and logs: manual, log folder, error log, About
+- Window: “Remember window position” and “Default size” › “Restore”
+- Updates: “Check automatically” and “Update automatically”
+
+“Exit” directly below closes Profil Pilot.
+
+Profil Pilot starts centered on the screen where the window was last, in the
+size last used (also maximized); if that screen is missing, on the screen with
+the mouse pointer. With “Remember window position” (off by default) it starts
+where it was last instead. The size does not depend on the display scaling. Up
+to version 1.26 the window grew with every update by the height of the update
+bar; a height that became too large this way is limited once to the default
+height when 1.27 first starts.
+
+
 Language
 --------
 
 Profil Pilot is available in German and English. The default is “Automatic”:
 German if the Windows display language is German, otherwise English. You can
-change it under Settings › Language (Automatic, Deutsch, English); the new
-language takes effect after a restart, which Profil Pilot offers right away.
+change it under Settings › General › Language (Automatic, Deutsch, English); the
+new language takes effect after saving and a restart, which Profil Pilot offers
+right away.
 
 All windows, messages, the log in the window and the migration report appear in
 the selected language. The log files (“Protokoll … .txt”), the USMT error report
@@ -165,7 +189,8 @@ the backup stay German – so a backup fits every version regardless of the
 language.
 
 The manual is available as Liesmich.txt (German) and Readme.txt (English);
-Settings › Manual opens the file in the selected language. The first update to
+Settings › Manual › Open (or “Manual” in the About window) opens the file in the
+selected language. The first update to
 the bilingual version does not bring Readme.txt yet; it comes with the next
 update (or right away with the ZIP from GitHub).
 
@@ -326,8 +351,14 @@ and the manuals and restarts (settings and backups are kept; program folder
 without write access: Windows asks for administrator rights).
 “Release page” opens GitHub, “Later” hides the notice.
 
-About window (click the version): status of the last check, “Check now” (with a
-new version “Update”), “Check automatically” and “Update automatically”.
+About window (click the version): status of the last check and “Check now”
+(with a new version “Update”). “Check automatically” and “Update automatically”
+are under Settings › Updates; with the check turned off, the About window shows
+“Automatic check off” (the date of the last check is in the tooltip).
+
+Version number: from 1.27 only the major and minor version is shown (e.g. 1.27);
+the full number with the date is in the tooltip of the version in the About
+window and in the file properties of the EXE.
 
 “Update automatically” (off by default, only together with “Check
 automatically”): if the automatic check finds a new version, it is installed

@@ -12,8 +12,23 @@ namespace ProfilPilot
     internal sealed class Settings
     {
         public bool NavPinned = true;
+        /// <summary>
+        /// Fenster (globale Vorgabe „Fenstergröße und -position“): normale Größe ohne Hinweisleiste, maximiert, Bildschirm
+        /// (Gerätename), Skalierung in Prozent beim Speichern, Lage relativ zum Arbeitsbereich (nur mit „Fensterposition merken“).
+        /// </summary>
         public int WindowWidth;
         public int WindowHeight;
+        public bool WindowMaximized;
+        public string WindowScreen = "";
+        public int WindowScale;
+        public int WindowX, WindowY;
+        public bool WindowRememberPosition;
+        /// <summary>
+        /// Layout der gespeicherten Fenstergröße. 1 (ab 1.27): bis 1.26 wuchs das Fenster mit jedem Update um die Hinweisleiste
+        /// und blieb so gespeichert – eine größere Höhe wird einmal auf die Standardhöhe begrenzt.
+        /// </summary>
+        public int LayoutVersion;
+        public const int CurrentLayout = 1;
         /// <summary>Zuletzt gewählter Ordner für Sicherungen.</summary>
         public string LastTarget = "";
         /// <summary>Zuletzt gewählte Sicherung zum Wiederherstellen.</summary>
@@ -66,6 +81,13 @@ namespace ProfilPilot
                         case "NavigationAngepinnt": s.NavPinned = v != "0"; break;
                         case "FensterBreite": int.TryParse(v, out s.WindowWidth); break;
                         case "FensterHoehe": int.TryParse(v, out s.WindowHeight); break;
+                        case "FensterMaximiert": s.WindowMaximized = v == "1"; break;
+                        case "FensterBildschirm": s.WindowScreen = v; break;
+                        case "FensterSkalierung": int.TryParse(v, out s.WindowScale); break;
+                        case "FensterX": int.TryParse(v, out s.WindowX); break;
+                        case "FensterY": int.TryParse(v, out s.WindowY); break;
+                        case "FensterPositionMerken": s.WindowRememberPosition = v == "1"; break;
+                        case "FensterLayout": int.TryParse(v, out s.LayoutVersion); break;
                         case "LetztesZiel": s.LastTarget = v; break;
                         case "LetzteSicherung": s.LastSource = v; break;
                         case "Abgewaehlt": s.Deselected = v; break;
@@ -97,6 +119,13 @@ namespace ProfilPilot
             Add(sb, "NavigationAngepinnt", NavPinned ? "1" : "0");
             Add(sb, "FensterBreite", WindowWidth.ToString());
             Add(sb, "FensterHoehe", WindowHeight.ToString());
+            Add(sb, "FensterMaximiert", WindowMaximized ? "1" : "0");
+            Add(sb, "FensterBildschirm", WindowScreen);
+            Add(sb, "FensterSkalierung", WindowScale.ToString());
+            Add(sb, "FensterX", WindowX.ToString());
+            Add(sb, "FensterY", WindowY.ToString());
+            Add(sb, "FensterPositionMerken", WindowRememberPosition ? "1" : "0");
+            Add(sb, "FensterLayout", LayoutVersion.ToString());
             Add(sb, "LetztesZiel", LastTarget);
             Add(sb, "LetzteSicherung", LastSource);
             Add(sb, "Abgewaehlt", Deselected);

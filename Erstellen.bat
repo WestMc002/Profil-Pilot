@@ -6,7 +6,7 @@ ECHO #                                     #
 ECHO #  Autor: Guenther Schoder            #
 ECHO #         www.westmc002.de            #
 ECHO #                                     #
-ECHO #  Datum: 26.11.2026 / 02.12.2026     #
+ECHO #  Datum: 26.11.2026 / 06.12.2026     #
 ECHO #######################################
 ECHO.
 
@@ -55,7 +55,9 @@ FOR /F "usebackq delims=" %%M IN (`powershell -NoProfile -Command "$m=0; if(Test
 IF "%MINOR%"=="" GOTO :ERR_VERSION
 FOR /F "usebackq delims=" %%V IN (`powershell -NoProfile -Command "Get-Date -Format 'yyyy.MMdd'"`) DO SET "DATEVER=%%V"
 SET "VER=%MAJOR%.%MINOR%.%DATEVER%"
-ECHO Neue Version: %VER%
+REM Angezeigte Version (Plakette, Liesmich, Release, Paket): nur Haupt.Neben
+SET "SHORTVER=%MAJOR%.%MINOR%"
+ECHO Neue Version: %SHORTVER% (Build %VER%)
 ECHO.
 
 REM Versionsdatei fuer den Compiler erzeugen
@@ -88,7 +90,7 @@ ECHO Backup der bisherigen EXE: %OLDDIR%
 MOVE /Y "%NEWEXE%" "%EXE%" >NUL
 IF ERRORLEVEL 1 GOTO :ERR_INSTALL
 COLOR A0
-ECHO Erfolgreich erstellt: %EXE% (Version %VER%)
+ECHO Erfolgreich erstellt: %EXE% (Version %SHORTVER%, Build %VER%)
 
 REM Optionale projektspezifische Zusatzschritte hier einfuegen
 REM Screenshots fuer GitHub aus Beispieldaten (hell und dunkel) nach Screenshots,
@@ -118,12 +120,12 @@ IF ERRORLEVEL 2 GOTO :NOPAKET
 ECHO.
 ECHO Erstelle Release-Paket ...
 SET "PAKETDIR=%CD%\Release"
-SET "PAKETNAME=%NAME: =-%-%VER%.zip"
+SET "PAKETNAME=%NAME: =-%-%SHORTVER%.zip"
 IF EXIST "%PAKETDIR%\" DEL /F /Q "%PAKETDIR%\*.*" >NUL 2>&1
 IF NOT EXIST "%PAKETDIR%\" MKDIR "%PAKETDIR%"
 powershell -NoProfile -Command "Compress-Archive -LiteralPath '%EXE%','Liesmich.txt','Readme.txt' -DestinationPath '%PAKETDIR%\%PAKETNAME%' -Force"
 IF ERRORLEVEL 1 GOTO :ERR_PAKET
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\Signatur\Signieren.ps1" -Programm "%NAME%" -Version "%VER%" -Paket "%PAKETDIR%\%PAKETNAME%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\Signatur\Signieren.ps1" -Programm "%NAME%" -Version "%SHORTVER%" -Paket "%PAKETDIR%\%PAKETNAME%"
 IF ERRORLEVEL 1 GOTO :ERR_PAKET
 ECHO Release-Paket erstellt und signiert: Release\%PAKETNAME%
 GOTO :NOPAKET
