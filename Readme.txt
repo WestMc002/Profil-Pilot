@@ -259,7 +259,13 @@ storage location. Then:
   - Profil Pilot checks beforehand whether there is enough free space; on the
     system drive it only backs up if at least 10 GB remain free afterwards,
   - Profil Pilot deletes a half-finished backup again if USMT fails or is
-    cancelled (only in a folder it created itself),
+    cancelled – only in a protected folder it created itself, only the files of
+    this run and only once ScanState has verifiably ended; on media without
+    permissions (e.g. exFAT) it is kept and deleted by hand,
+  - Profil Pilot cleans up work folders of earlier runs under %ProgramData%
+    only once the end of the USMT program started from them is verified;
+    otherwise it reports the folder with its path in the log and checks it
+    again on the next run,
   - the backup can be encrypted with a password (AES-256); the password is
     requested on restore. No password, no restore – keep it safe,
   - UsmtUtils checks the finished backup (/verify).
@@ -376,7 +382,9 @@ signature is valid; otherwise it only offers the release page.
 If Profil Pilot is running with administrator rights (page “Complete
 profile”), it restarts itself with standard rights for the update and installs
 there – with “Update now” after a confirmation, with “Update automatically”
-without one. On systems without standard rights (User Account Control off or
+without one. The old instance hands over the update order through a channel with a
+one-time ID that only the own user account can open; without this order the
+new instance installs nothing. On systems without standard rights (User Account Control off or
 the built-in “Administrator” account, e.g. on Windows Server), the update runs
 with administrator rights through a protected working folder. If the Windows
 desktop belongs to another user account or the state is unclear, Profil Pilot

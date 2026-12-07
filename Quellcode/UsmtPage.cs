@@ -820,7 +820,7 @@ namespace ProfilPilot
             if (MessageBox.Show(FindForm(), Texte.Get(TextId.InstallAdkQuestion), Ui.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             await RunJob(Texte.Both(TextId.TitleInstallUsmt), null, "Protokoll USMT installieren.txt", job =>
             {
-                string work = Usmt.NewWorkFolder();
+                string work = Usmt.NewWorkFolder(job);
                 try
                 {
                     Usmt.DownloadAdkSetup(work, job);
@@ -1104,7 +1104,7 @@ namespace ProfilPilot
                 // erst alles bereitstellen, was scheitern kann (Werkzeuge, Schlüsseldatei, Config.xml im Arbeitsordner) – am
                 // vorhandenen Speicher ändert sich bis dahin nichts
                 string work = Usmt.PrepareTools(tools, job);
-                bool removeOnFailure = false;
+                bool removeOnFailure = false, configWritten = false;
                 try
                 {
                     string keyFile = encrypt ? WriteKeyFile(work, password) : null;
@@ -1123,9 +1123,10 @@ namespace ProfilPilot
                         Account = profile.Account, Sid = profile.Sid, Computer = Environment.MachineName, ProfilePath = profile.Path,
                         Hardlink = hardlink, Encrypted = encrypt, Config = config != null, Created = created, Date = DateTime.Now
                     };
-                    info.Save(store);
+                    // erste Anlage exklusiv: eine inzwischen entstandene gleichnamige Datei wird nie ersetzt (Abbruch)
+                    info.Save(store, true);
                     string storeConfig = Path.Combine(store, "Config.xml");
-                    if (configFile != null) Usmt.WriteNew(storeConfig, File.ReadAllBytes(configFile));
+                    if (configFile != null) { Usmt.CreateExclusive(storeConfig, File.ReadAllBytes(configFile)); configWritten = true; }
                     string stock = Path.Combine(store, Usmt.StockFile);
                     string excludeFile = otherDrives ? null : Usmt.WriteDriveExclusion(work, profile.Path, job);
                     string args = Usmt.Quote(store) +
@@ -1159,7 +1160,15 @@ namespace ProfilPilot
                     finally { AppCheck.Release(again); }
                     job.Phase = "ScanState";
                     removeOnFailure = created && !hardlink; // ab hier kann eine große, halbfertige Sicherung entstehen
-                    int code = Usmt.Run(work, "scanstate.exe", args, Path.Combine(work, "ScanState-Fortschritt.log"), job);
+                    int code;
+                    try { code = Usmt.Run(work, "scanstate.exe", args, Path.Combine(work, "ScanState-Fortschritt.log"), job); }
+                    catch (UsmtStillRunningException)
+                    {
+                        // Ende von ScanState nicht bestätigt: Speicher und Arbeitsordner bleiben für eine spätere Bereinigung stehen
+                        removeOnFailure = false;
+                        job.Warn(Texte.Both(TextId.StoreKeptStillRunning, store));
+                        throw;
+                    }
                     if (code == 0 || code == Usmt.ErrorsSkipped) removeOnFailure = false;
                     if (code == Usmt.ErrorsSkipped)
                         job.Warn(Texte.Both(TextId.ScanSkipped, Usmt.ExitText(code)));
@@ -1174,7 +1183,7 @@ namespace ProfilPilot
                         // Bestand festhalten: Beim Löschen darf im Speicher nichts liegen, was USMT nicht angelegt hat
                         List<string> single;
                         var entries = StockOf(store, out single);
-                        Usmt.WriteNew(stock, new System.Text.UTF8Encoding(false).GetBytes(string.Join("\r\n", entries) + "\r\n"));
+                        Usmt.CreateExclusive(stock, new System.Text.UTF8Encoding(false).GetBytes(string.Join("\r\n", entries) + "\r\n"));
                         job.Log(Texte.Both(TextId.StockRecorded, Paths.Count(entries.Count, TextId.EntryOne, TextId.EntryMany)));
                     }
                     info.Complete = true;
@@ -1185,9 +1194,9 @@ namespace ProfilPilot
                 finally
                 {
                     // ScanState gescheitert oder abgebrochen: die halbfertige Sicherung belegt sonst viel Platz und ist unbrauchbar
-                    if (removeOnFailure) RemoveFailedStore(store, job);
+                    if (removeOnFailure) RemoveFailedStore(store, configWritten, job);
                     KeepLogs(work, "Sichern", job);
-                    Usmt.RemoveWork(work);
+                    Usmt.RemoveWork(work); // bleibt stehen, solange ScanState noch laufen könnte (Kennzeichen im Arbeitsordner)
                 }
             }));
             if (ok) { _loadStore.Text = store; ReadStore(); }
@@ -1602,42 +1611,43 @@ namespace ProfilPilot
             return ok;
         }
 
-        /// <summary>Eine bekannte Datei der Sicherung löschen (keine Verknüpfung, schreibgeschützt aufheben).</summary>
         /// <summary>
-        /// Halbfertige Sicherung nach einem gescheiterten oder abgebrochenen ScanState löschen. Nur für einen Speicher, den
-        /// Profil Pilot bei diesem Lauf frisch angelegt hat und der vor dem Start leer war (beides geprüft), ohne Hardlinks und
-        /// unter der Sperre des übergeordneten Ordners. Erst alles auf Verknüpfungen prüfen, dann löschen; im Zweifel bleibt er.
+        /// Halbfertige Sicherung nach einem gescheiterten oder abgebrochenen ScanState löschen. Nur für einen komprimierten
+        /// Speicher, den Profil Pilot bei diesem Lauf frisch angelegt hat und der vor dem Start leer war (beides geprüft), und nur
+        /// nach bestätigtem Ende von ScanState.
+        /// - Ungeschützter Speicher (z. B. Medium ohne Rechteverwaltung): keine automatische Bereinigung, weil andere dort
+        ///   parallel Dateien ablegen können, die sonst mitgelöscht würden.
+        /// - Geschützter Speicher: nur die Dateien dieses Laufs (Angaben, ggf. Config.xml, USMT\USMT.MIG); alles andere bleibt,
+        ///   Ordner nur, wenn sie danach leer sind.
         /// </summary>
-        private static void RemoveFailedStore(string store, Job job)
+        private static void RemoveFailedStore(string store, bool configWritten, Job job)
         {
             try
             {
                 if (!Directory.Exists(store)) return;
                 if (Paths.IsReparse(store)) { job.Warn(Texte.Both(TextId.IncompleteNotDeletedLink, store)); return; }
-                var dirs = new List<string>();
-                var open = new Stack<string>();
-                open.Push(store);
-                while (open.Count > 0)
+                if (!Protect.IsProtected(store)) { job.Warn(Texte.Both(TextId.IncompleteKeptUnprotected, store)); return; }
+                string usmt = Path.Combine(store, "USMT");
+                bool usmtDir = Directory.Exists(usmt);
+                if (usmtDir && Paths.IsReparse(usmt)) { job.Warn(Texte.Both(TextId.IncompleteNotDeletedLinkHint, usmt)); return; }
+                var known = new List<string> { Path.Combine(store, Usmt.InfoFile) };
+                if (configWritten) known.Add(Path.Combine(store, "Config.xml"));
+                if (usmtDir) known.Add(Path.Combine(usmt, "USMT.MIG"));
+                foreach (string file in known) DeleteKnown(file, job);
+                // was jetzt noch da ist, stammt nicht (eindeutig) von diesem Lauf: stehen lassen
+                string rest = null;
+                if (usmtDir)
                 {
-                    string dir = open.Pop();
-                    dirs.Add(dir);
-                    foreach (var entry in new DirectoryInfo(dir).EnumerateFileSystemInfos())
-                    {
-                        if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
-                        {
-                            job.Warn(Texte.Both(TextId.IncompleteNotDeletedLinkHint, entry.FullName));
-                            return;
-                        }
-                        if ((entry.Attributes & FileAttributes.Directory) != 0) open.Push(entry.FullName);
-                    }
+                    rest = Directory.EnumerateFileSystemEntries(usmt).FirstOrDefault();
+                    if (rest == null) Directory.Delete(usmt, false);
                 }
-                foreach (string dir in dirs)
-                    foreach (string file in Directory.EnumerateFiles(dir))
-                    {
-                        File.SetAttributes(file, FileAttributes.Normal);
-                        File.Delete(file);
-                    }
-                for (int i = dirs.Count - 1; i >= 0; i--) Directory.Delete(dirs[i]); // Unterordner vor ihren Eltern
+                if (rest == null) rest = Directory.EnumerateFileSystemEntries(store).FirstOrDefault();
+                if (rest != null)
+                {
+                    job.Warn(Texte.Both(TextId.IncompleteUnknownKept, store, rest));
+                    return;
+                }
+                Directory.Delete(store, false);
                 job.Log(Texte.Both(TextId.IncompleteDeleted, store));
             }
             catch (Exception ex)
@@ -1646,6 +1656,7 @@ namespace ProfilPilot
             }
         }
 
+        /// <summary>Eine bekannte Datei der Sicherung löschen (keine Verknüpfung, schreibgeschützt aufheben).</summary>
         private static void DeleteKnown(string file, Job job)
         {
             var fi = new FileInfo(file);

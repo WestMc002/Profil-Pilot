@@ -51,7 +51,11 @@ namespace ProfilPilot
         /// <summary>Profil Pilot hat den Speicherort selbst als eigenen Ordner nur für USMT angelegt.</summary>
         public bool Created;
 
-        public void Save(string store)
+        /// <summary>
+        /// Angaben in den Speicher schreiben. <paramref name="first"/>: erste Anlage vor ScanState – exklusiv, eine inzwischen
+        /// entstandene gleichnamige Datei wird nie ersetzt (Abbruch); sonst Aktualisierung der eigenen Datei.
+        /// </summary>
+        public void Save(string store, bool first = false)
         {
             var c = CultureInfo.InvariantCulture;
             var sb = new StringBuilder();
@@ -67,7 +71,10 @@ namespace ProfilPilot
             sb.Append("Verschluesselt=").Append(Encrypted ? "1" : "0").Append("\r\n");
             sb.Append("Umfang=").Append(Config ? "angepasst" : "alles").Append("\r\n");
             sb.Append("Angelegt=").Append(Created ? "1" : "0").Append("\r\n");
-            Usmt.WriteNew(System.IO.Path.Combine(store, Usmt.InfoFile), new UTF8Encoding(false).GetBytes(sb.ToString()));
+            string file = System.IO.Path.Combine(store, Usmt.InfoFile);
+            byte[] data = new UTF8Encoding(false).GetBytes(sb.ToString());
+            if (first) Usmt.CreateExclusive(file, data);
+            else Usmt.WriteNew(file, data);
         }
 
         public static UsmtInfo Load(string store)
@@ -109,6 +116,16 @@ namespace ProfilPilot
         }
     }
 
+    /// <summary>
+    /// Abbruch, bei dem sich das USMT-Programm nicht nachweislich beendet hat: Speicher und Arbeitsordner dürfen dann nicht
+    /// aufgeräumt werden, weil das Programm dort noch schreiben könnte.
+    /// </summary>
+    internal sealed class UsmtStillRunningException : OperationCanceledException
+    {
+        public readonly string Exe;
+        public UsmtStillRunningException(string exe) : base(exe + " läuft noch.") { Exe = exe; }
+    }
+
     internal static class Usmt
     {
         public const string InfoFile = "Profil Pilot USMT.ini";
@@ -137,6 +154,34 @@ namespace ProfilPilot
             }
             finally { if (tmp != null) try { File.Delete(tmp); } catch { } }
         }
+
+        /// <summary>
+        /// Datei im Speicherort zum ersten Mal anlegen: vollständig unter einem zufälligen Namen schreiben (CreateNew), dann
+        /// umbenennen. File.Move scheitert, wenn das Ziel inzwischen existiert – eine fremde gleichnamige Datei wird so nie
+        /// ersetzt, der Vorgang bricht ab und lässt sie unverändert.
+        /// </summary>
+        public static void CreateExclusive(string path, byte[] data)
+        {
+            if (File.Exists(path) || Directory.Exists(path)) throw new MsgException(Texte.Both(TextId.FileAppeared, path));
+            string tmp = path + "." + Guid.NewGuid().ToString("N") + ".neu";
+            try
+            {
+                using (var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+                {
+                    fs.Write(data, 0, data.Length);
+                    fs.Flush(true);
+                }
+                try { File.Move(tmp, path); }
+                catch (IOException)
+                {
+                    if (File.Exists(path) || Directory.Exists(path)) throw new MsgException(Texte.Both(TextId.FileAppeared, path));
+                    throw;
+                }
+                tmp = null;
+            }
+            finally { if (tmp != null) try { File.Delete(tmp); } catch { } }
+        }
+
         public const string LogFolder = "Protokolle";
         private const string WorkPrefix = "Profil Pilot USMT-";
         private const long MaxToolBytes = 512L * 1024 * 1024;
@@ -541,10 +586,10 @@ namespace ProfilPilot
         }
 
         /// <summary>Neuer, nur für Administratoren beschreibbarer Arbeitsordner unter %ProgramData%.</summary>
-        public static string NewWorkFolder()
+        public static string NewWorkFolder(Job job)
         {
             if (!IsElevated) throw new MsgException(Texte.Both(TextId.NeedsAdmin));
-            CleanOldWorkFolders();
+            CleanOldWorkFolders(job);
             string root = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
             string work = System.IO.Path.Combine(root, WorkPrefix + Guid.NewGuid().ToString("N"));
             Protect.CreateDir(work, false);
@@ -682,7 +727,7 @@ namespace ProfilPilot
         {
             // vor dem Kopieren prüfen: einem geschützten, gesperrten Ordner kann während des Kopierens niemand etwas unterschieben
             bool sourceProtected = Protect.SourceProtected(source, job.Token);
-            string work = NewWorkFolder();
+            string work = NewWorkFolder(job);
             job.Log(Texte.Both(TextId.UsmtProvided, source));
             long total = 0;
             int count = 0;
@@ -770,13 +815,207 @@ namespace ProfilPilot
                 if (!string.Equals(System.IO.Path.GetDirectoryName(work), root, StringComparison.OrdinalIgnoreCase)) return;
                 if (!System.IO.Path.GetFileName(work).StartsWith(WorkPrefix, StringComparison.OrdinalIgnoreCase)) return;
                 if (Paths.IsReparse(work)) return;
+                // läuft ein USMT-Programm dieses Ordners womöglich noch (Ende nicht bestätigt), bleibt der Ordner stehen;
+                // gilt für alle Aufträge (Sichern, Wiederherstellen, Umfang, Aufräumen) und für die Altersbereinigung
+                string why;
+                if (MayStillRun(work, out why)) return;
                 Directory.Delete(work, true);
             }
             catch { }
         }
 
-        /// <summary>Reste früherer Läufe (älter als eine Stunde, geschützt, keine Verknüpfung) entfernen.</summary>
-        private static void CleanOldWorkFolders()
+        /// <summary>Kennzeichen im Arbeitsordner, solange ein USMT-Programm daraus läuft (Prozess-ID und Startzeit).</summary>
+        private const string RunMarker = "Profil Pilot Prozess.txt";
+
+        /// <summary>
+        /// Vor dem Start: Kennzeichen ohne Prozess-ID anlegen. Es sperrt die Bereinigung schon, bevor der Prozess läuft
+        /// (MayStillRun wertet ein Kennzeichen ohne Prozess-ID als „läuft womöglich“); schlägt das fehl, wird nichts gestartet.
+        /// </summary>
+        private static void WritePendingMarker(string work)
+        {
+            // Owner: diese Instanz von Profil Pilot (Prozess-ID und Startzeit). Nur sie kann aus diesem Ordner etwas starten;
+            // bleibt das Kennzeichen ohne Prozess-ID zurück, lässt sich so später das Ende nachweisen (siehe PendingMayRun).
+            long ownerStart = 0;
+            int owner;
+            using (var self = Process.GetCurrentProcess())
+            {
+                owner = self.Id;
+                try { ownerStart = self.StartTime.ToUniversalTime().Ticks; } catch { }
+            }
+            WriteMarkerAtomic(work, "PID=0\r\nStart=0\r\nOwner=" + owner.ToString(CultureInfo.InvariantCulture) +
+                "\r\nOwnerStart=" + ownerStart.ToString(CultureInfo.InvariantCulture) + "\r\n");
+        }
+
+        /// <summary>
+        /// Kennzeichen vollständig in eine temporäre Datei im Arbeitsordner schreiben und dann in einem Schritt einsetzen
+        /// (File.Move ohne vorhandenes Kennzeichen, sonst File.Replace). So bleibt bei einer Unterbrechung immer entweder das
+        /// bisherige oder das neue, vollständige Kennzeichen stehen – nie ein leeres oder halbes.
+        /// </summary>
+        private static void WriteMarkerAtomic(string work, string content)
+        {
+            string marker = System.IO.Path.Combine(work, RunMarker);
+            string temp = System.IO.Path.Combine(work, RunMarker + "." + Guid.NewGuid().ToString("N") + ".tmp");
+            try
+            {
+                using (var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    byte[] data = new UTF8Encoding(false).GetBytes(content);
+                    fs.Write(data, 0, data.Length);
+                    fs.Flush(true);
+                }
+                if (File.Exists(marker)) File.Replace(temp, marker, null, true);
+                else File.Move(temp, marker);
+            }
+            finally
+            {
+                try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+            }
+        }
+
+        /// <summary>Nach dem Start: Prozess-ID und Startzeit eintragen (damit lässt sich das Ende später nachweisen).</summary>
+        private static void WriteRunMarker(string work, Process p)
+        {
+            long start = 0;
+            try { start = p.StartTime.ToUniversalTime().Ticks; } catch { }
+            // Besitzer bleibt mit eingetragen: geht das Ersetzen schief, steht weiter das vollständige Startkennzeichen
+            long ownerStart = 0;
+            int owner;
+            using (var self = Process.GetCurrentProcess())
+            {
+                owner = self.Id;
+                try { ownerStart = self.StartTime.ToUniversalTime().Ticks; } catch { }
+            }
+            WriteMarkerAtomic(work, "PID=" + p.Id.ToString(CultureInfo.InvariantCulture) + "\r\nStart=" + start.ToString(CultureInfo.InvariantCulture) +
+                "\r\nOwner=" + owner.ToString(CultureInfo.InvariantCulture) + "\r\nOwnerStart=" + ownerStart.ToString(CultureInfo.InvariantCulture) + "\r\n");
+        }
+
+        private static void RemoveRunMarker(string work)
+        {
+            try { File.Delete(System.IO.Path.Combine(work, RunMarker)); } catch { }
+        }
+
+        /// <summary>
+        /// true, wenn laut Kennzeichen ein USMT-Programm aus diesem Ordner noch laufen könnte: Prozess mit derselben ID und
+        /// derselben Startzeit vorhanden, oder es lässt sich nicht sicher klären. false nur ohne Kennzeichen oder wenn das Ende
+        /// nachgewiesen ist. why: Grund für „läuft womöglich“ (für die Meldung mit Pfad), sonst null.
+        /// </summary>
+        private static bool MayStillRun(string work, out string why)
+        {
+            why = null;
+            string marker = System.IO.Path.Combine(work, RunMarker);
+            if (!File.Exists(marker)) return false;
+            var lines = SafeIo.ReadLines(marker, 4096, Encoding.UTF8);
+            if (lines == null) { why = "Kennzeichen nicht lesbar"; return true; }
+            int pid = 0, owner = 0;
+            long start = 0, ownerStart = 0;
+            foreach (string l in lines)
+            {
+                if (l.StartsWith("PID=", StringComparison.Ordinal)) int.TryParse(l.Substring(4), NumberStyles.Integer, CultureInfo.InvariantCulture, out pid);
+                else if (l.StartsWith("Start=", StringComparison.Ordinal)) long.TryParse(l.Substring(6), NumberStyles.Integer, CultureInfo.InvariantCulture, out start);
+                else if (l.StartsWith("Owner=", StringComparison.Ordinal)) int.TryParse(l.Substring(6), NumberStyles.Integer, CultureInfo.InvariantCulture, out owner);
+                else if (l.StartsWith("OwnerStart=", StringComparison.Ordinal)) long.TryParse(l.Substring(11), NumberStyles.Integer, CultureInfo.InvariantCulture, out ownerStart);
+            }
+            // ohne Prozess-ID (Start begonnen, Prozessdaten nicht eingetragen): Ende über Besitzer und Prozessliste nachweisen
+            if (pid <= 0) return PendingMayRun(work, owner, ownerStart, out why);
+            if (SameProcessRunning(pid, start)) { why = "Prozess-ID " + pid.ToString(CultureInfo.InvariantCulture) + " läuft noch oder ist nicht prüfbar"; return true; }
+            return false;
+        }
+
+        /// <summary>
+        /// Läuft der Prozess mit dieser ID und Startzeit noch? Unklare Fälle (Startzeit 0 oder nicht abfragbar) gelten als
+        /// laufend; keine solche ID oder eine andere Startzeit (ID neu vergeben) als beendet.
+        /// </summary>
+        private static bool SameProcessRunning(int pid, long start)
+        {
+            Process p;
+            try { p = Process.GetProcessById(pid); }
+            catch (ArgumentException) { return false; }
+            catch { return true; }
+            using (p)
+            {
+                try
+                {
+                    if (p.HasExited) return false;
+                    if (start == 0) return true;
+                    return p.StartTime.ToUniversalTime().Ticks == start;
+                }
+                catch { return true; }
+            }
+        }
+
+        /// <summary>
+        /// Kennzeichen ohne Prozess-ID: Das Ende ist nachgewiesen, wenn (1) die Instanz von Profil Pilot, die es angelegt hat,
+        /// beendet ist (nur sie startet aus diesem Ordner; solange sie läuft, könnte sie den Start noch abschließen) und
+        /// (2) kein laufender Prozess sein Programm aus diesem Ordner hat. Prozesse, deren Programmpfad sich nicht lesen lässt,
+        /// gelten als ungeklärt, wenn ihr Name zu einem Programm im Ordner passt. Kein Zeitlimit.
+        /// </summary>
+        private static bool PendingMayRun(string work, int owner, long ownerStart, out string why)
+        {
+            why = null;
+            if (owner <= 0 || ownerStart == 0) { why = "Kennzeichen ohne Prozess-ID und ohne Besitzer"; return true; }
+            if (SameProcessRunning(owner, ownerStart)) { why = "Profil Pilot (Prozess-ID " + owner.ToString(CultureInfo.InvariantCulture) + ") läuft noch"; return true; }
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (string f in Directory.EnumerateFiles(work, "*.exe", SearchOption.AllDirectories))
+                    names.Add(System.IO.Path.GetFileNameWithoutExtension(f));
+            }
+            catch (Exception ex) { why = "Programme im Ordner nicht lesbar: " + ex.Message; return true; }
+            string prefix = work.TrimEnd('\\') + "\\";
+            Process[] all;
+            try { all = Process.GetProcesses(); }
+            catch (Exception ex) { why = "Prozessliste nicht lesbar: " + ex.Message; return true; }
+            try
+            {
+                foreach (Process p in all)
+                {
+                    string image = ImagePath(p.Id);
+                    if (image == null)
+                    {
+                        // weder Programmpfad noch Name abfragbar: nicht zuzuordnen, Ordner zurückstellen
+                        string name;
+                        try { name = p.ProcessName; }
+                        catch { why = "Prozess-ID " + p.Id.ToString(CultureInfo.InvariantCulture) + " nicht identifizierbar"; return true; }
+                        if (names.Contains(name)) { why = name + " (Prozess-ID " + p.Id.ToString(CultureInfo.InvariantCulture) + ") nicht prüfbar"; return true; }
+                    }
+                    else if (image.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        why = System.IO.Path.GetFileName(image) + " (Prozess-ID " + p.Id.ToString(CultureInfo.InvariantCulture) + ") läuft noch";
+                        return true;
+                    }
+                }
+            }
+            finally { foreach (Process p in all) p.Dispose(); }
+            return false;
+        }
+
+        /// <summary>Vollständiger Programmpfad eines Prozesses (PROCESS_QUERY_LIMITED_INFORMATION), null wenn nicht lesbar.</summary>
+        private static string ImagePath(int pid)
+        {
+            if (pid <= 4) return null;
+            IntPtr h = OpenProcess(0x1000, false, (uint)pid);
+            if (h == IntPtr.Zero) return null;
+            try
+            {
+                var path = new StringBuilder(1024);
+                int size = path.Capacity;
+                return QueryFullProcessImageName(h, 0, path, ref size) ? path.ToString(0, size) : null;
+            }
+            finally { CloseHandle(h); }
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+        [DllImport("kernel32.dll")]
+        private static extern bool CloseHandle(IntPtr handle);
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "QueryFullProcessImageNameW")]
+        private static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder name, ref int size);
+
+        /// <summary>
+        /// Reste früherer Läufe (älter als eine Stunde, geschützt, keine Verknüpfung) entfernen – nie, solange ein USMT-Programm
+        /// daraus noch laufen könnte (Kennzeichen mit Prozess-ID und Startzeit, siehe MayStillRun in RemoveWork).
+        /// </summary>
+        private static void CleanOldWorkFolders(Job job)
         {
             try
             {
@@ -786,6 +1025,15 @@ namespace ProfilPilot
                     if ((d.Attributes & FileAttributes.ReparsePoint) != 0) continue;
                     if (DateTime.UtcNow - d.LastWriteTimeUtc < TimeSpan.FromHours(1)) continue;
                     if (!Protect.IsProtected(d.FullName)) continue;
+                    // ungeklärte Ordner mit Pfad melden; sie werden bei jedem späteren Lauf erneut geprüft und gelöscht,
+                    // sobald das Ende nachgewiesen ist (kein Zeitlimit)
+                    string why;
+                    if (MayStillRun(d.FullName, out why))
+                    {
+                        ErrorLog.Add("USMT", "Arbeitsordner bleibt stehen, Ende nicht nachgewiesen (" + why + "): " + d.FullName);
+                        if (job != null) job.Warn(Texte.Both(TextId.WorkFolderKept, d.FullName, why));
+                        continue;
+                    }
                     RemoveWork(d.FullName);
                 }
             }
@@ -819,30 +1067,89 @@ namespace ProfilPilot
                 StandardErrorEncoding = oem
             };
             job.Log(exe + " " + args);
+            // Kennzeichen vor dem Start: sperrt RemoveWork und die Altersbereinigung, bis das Ende des Prozesses feststeht
+            WritePendingMarker(work);
             using (var p = new Process { StartInfo = psi })
             {
-                p.Start();
-                var outPump = PumpOutput(p.StandardOutput.BaseStream, oem, job);
-                var errPump = PumpOutput(p.StandardError.BaseStream, oem, job);
-                while (!p.WaitForExit(500))
+                try { p.Start(); }
+                catch
                 {
-                    ReadProgress(progressFile, job);
-                    if (job.Token.IsCancellationRequested)
-                    {
-                        job.Log(Texte.Both(TextId.Terminating, exe));
-                        try { p.Kill(); } catch { }
-                        p.WaitForExit(15000);
-                        outPump.Join(2000);
-                        errPump.Join(2000);
-                        throw new OperationCanceledException();
-                    }
+                    // Start fehlgeschlagen: Kennzeichen nur entfernen, wenn sicher kein Prozess entstanden ist
+                    if (!HasProcessId(p)) RemoveRunMarker(work);
+                    else if (EndAfterFailure(p, exe, job)) RemoveRunMarker(work);
+                    else { job.Error(Texte.Both(TextId.ProcessNotEnded, exe)); throw new UsmtStillRunningException(exe); }
+                    throw;
                 }
-                p.WaitForExit();
-                outPump.Join(10000); // auch die umgeleitete Ausgabe vollständig lesen
-                errPump.Join(10000);
-                ReadProgress(progressFile, job);
-                return p.ExitCode;
+                bool handled = false; // Ende schon bestätigt oder als „läuft noch“ gemeldet
+                try
+                {
+                    WriteRunMarker(work, p);
+                    var outPump = PumpOutput(p.StandardOutput.BaseStream, oem, job);
+                    var errPump = PumpOutput(p.StandardError.BaseStream, oem, job);
+                    while (!p.WaitForExit(500))
+                    {
+                        ReadProgress(progressFile, job);
+                        if (job.Token.IsCancellationRequested)
+                        {
+                            job.Log(Texte.Both(TextId.Terminating, exe));
+                            // Ende bestätigen: Erst dann darf der Aufrufer den Speicher aufräumen
+                            bool ended = EndAfterFailure(p, exe, job);
+                            outPump.Join(2000);
+                            errPump.Join(2000);
+                            handled = true;
+                            if (!ended)
+                            {
+                                // Kennzeichen bleibt: Arbeitsordner wird erst nach dem Ende dieses Prozesses aufgeräumt
+                                job.Error(Texte.Both(TextId.ProcessNotEnded, exe));
+                                throw new UsmtStillRunningException(exe);
+                            }
+                            RemoveRunMarker(work);
+                            throw new OperationCanceledException();
+                        }
+                    }
+                    p.WaitForExit();
+                    handled = true;
+                    RemoveRunMarker(work);
+                    outPump.Join(10000); // auch die umgeleitete Ausgabe vollständig lesen
+                    errPump.Join(10000);
+                    ReadProgress(progressFile, job);
+                    return p.ExitCode;
+                }
+                catch (Exception)
+                {
+                    if (handled) throw;
+                    // jeder andere Fehler nach dem Start (z. B. Kennzeichen nicht eintragbar): Prozess beenden und das Ende
+                    // bestätigen. Ohne Bestätigung bleibt das Kennzeichen stehen und der Aufrufer erhält
+                    // UsmtStillRunningException, damit Arbeitsordner und Sicherungsspeicher erhalten bleiben.
+                    if (!EndAfterFailure(p, exe, job))
+                    {
+                        job.Error(Texte.Both(TextId.ProcessNotEnded, exe));
+                        throw new UsmtStillRunningException(exe);
+                    }
+                    RemoveRunMarker(work);
+                    throw;
+                }
             }
+        }
+
+        /// <summary>Hat Start einen Prozess erzeugt (Prozess-ID abfragbar)?</summary>
+        private static bool HasProcessId(Process p)
+        {
+            try { return p.Id > 0; }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// Prozess beenden und das Ende bestätigen (höchstens 15 s). true = beendet, false = Ende nicht bestätigt.
+        /// </summary>
+        private static bool EndAfterFailure(Process p, string exe, Job job)
+        {
+            try { if (p.HasExited) return true; }
+            catch { }
+            try { p.Kill(); }
+            catch (Exception ex) { job.Warn(Texte.Both(TextId.KillFailed, exe, Texte.Of(ex))); }
+            try { return p.WaitForExit(15000); }
+            catch { return false; }
         }
 
         /// <summary>Fortschrittszeilen der Konsole („(1 of 2):  42% done“, „… - 1200 files“): stehen schon in der Fortschrittsanzeige.</summary>

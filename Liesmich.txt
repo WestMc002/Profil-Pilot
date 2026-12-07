@@ -263,7 +263,13 @@ Speicherort wählen. Dann:
   - prüft Profil Pilot vorher, ob genug Platz frei ist; auf dem Systemlaufwerk
     sichert es nur, wenn danach noch mindestens 10 GB frei bleiben,
   - löscht Profil Pilot eine halbfertige Sicherung wieder, wenn USMT scheitert
-    oder abgebrochen wird (nur in einem Ordner, den es selbst angelegt hat),
+    oder abgebrochen wird – nur in einem geschützten Ordner, den es selbst
+    angelegt hat, nur die Dateien dieses Laufs und erst, wenn ScanState sicher
+    beendet ist; auf Medien ohne Rechteverwaltung (z. B. exFAT) bleibt sie
+    stehen und wird von Hand gelöscht,
+  - räumt Profil Pilot Arbeitsordner früherer Läufe unter %ProgramData% erst
+    auf, wenn das Ende des USMT-Programms daraus nachgewiesen ist; sonst meldet
+    es den Ordner mit Pfad im Protokoll und prüft ihn beim nächsten Lauf erneut,
   - lässt sich die Sicherung mit einem Kennwort verschlüsseln (AES-256); beim
     Wiederherstellen wird das Kennwort abgefragt. Ohne Kennwort keine
     Wiederherstellung – gut aufbewahren,
@@ -384,7 +390,9 @@ Signatur gültig ist; sonst bietet es nur die Release-Seite an.
 Läuft Profil Pilot gerade mit Administratorrechten (Seite „Komplettes Profil“),
 startet es sich für das Update mit normalen Rechten neu und installiert dort –
 bei „Jetzt aktualisieren“ nach einer Rückfrage, bei „Automatisch aktualisieren“
-ohne. Auf Systemen ohne normale Rechte (Benutzerkontensteuerung aus oder
+ohne. Den Auftrag übergibt die alte Instanz über einen nur für das eigene
+Benutzerkonto zugänglichen Kanal mit einmaliger Kennung; ohne diesen Auftrag
+installiert die neue Instanz nichts. Auf Systemen ohne normale Rechte (Benutzerkontensteuerung aus oder
 eingebautes Konto „Administrator“, etwa auf Windows Server) wird mit
 Administratorrechten über einen geschützten Arbeitsordner aktualisiert. Gehört
 die Windows-Oberfläche einem anderen Benutzerkonto oder ist der Zustand unklar,

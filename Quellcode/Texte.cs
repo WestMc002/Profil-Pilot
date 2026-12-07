@@ -1018,6 +1018,13 @@ namespace ProfilPilot
             { TextId.UnsavedLeave, new Translation("Die Änderungen auf der Seite „{0}“ sind noch nicht gespeichert. Änderungen verwerfen?", "The changes on the page “{0}” have not been saved yet. Discard changes?") },
             { TextId.AutoCheckOff, new Translation("Automatische Prüfung aus", "Automatic check off") },
             { TextId.FullVersionTip, new Translation("Vollständige Versionsnummer: {0}", "Full version number: {0}") },
+            { TextId.FileAppeared, new Translation("{0} ist inzwischen vorhanden – nichts überschrieben, Vorgang abgebrochen.", "{0} has appeared in the meantime – nothing overwritten, operation cancelled.") },
+            { TextId.KillFailed, new Translation("{0} ließ sich nicht beenden: {1}", "Could not terminate {0}: {1}") },
+            { TextId.ProcessNotEnded, new Translation("{0} hat sich nach dem Abbruch nicht nachweislich beendet.", "{0} has not verifiably exited after cancelling.") },
+            { TextId.StoreKeptStillRunning, new Translation("Die halbfertige Sicherung in {0} bleibt stehen, weil ScanState noch laufen könnte. Bitte später prüfen und von Hand löschen.", "The incomplete backup in {0} is kept because ScanState may still be running. Please check it later and delete it by hand.") },
+            { TextId.IncompleteKeptUnprotected, new Translation("Die halbfertige Sicherung in {0} wurde nicht automatisch gelöscht, weil der Speicherort nicht geschützt ist (andere können dort Dateien ablegen). Bitte prüfen und von Hand löschen.", "The incomplete backup in {0} was not deleted automatically because the location is not protected (others can place files there). Please check it and delete it by hand.") },
+            { TextId.IncompleteUnknownKept, new Translation("Halbfertige Sicherung in {0} nur teilweise gelöscht: Es liegen dort Einträge, die nicht von diesem Lauf stammen (z. B. {1}); sie bleiben stehen.", "Incomplete backup in {0} only partly deleted: there are entries that do not come from this run (e.g. {1}); they are kept.") },
+            { TextId.WorkFolderKept, new Translation("Arbeitsordner {0} bleibt stehen: Das Ende des USMT-Programms daraus ist nicht nachgewiesen ({1}). Er wird bei einem späteren Lauf erneut geprüft und gelöscht, sobald das Ende feststeht.", "Work folder {0} is kept: the end of the USMT program started from it has not been verified ({1}). It is checked again on a later run and deleted as soon as the end is certain.") },
         };
     }
 
@@ -1851,5 +1858,12 @@ namespace ProfilPilot
         UnsavedLeave,
         AutoCheckOff,
         FullVersionTip,
+        FileAppeared,
+        KillFailed,
+        ProcessNotEnded,
+        StoreKeptStillRunning,
+        IncompleteKeptUnprotected,
+        IncompleteUnknownKept,
+        WorkFolderKept,
     }
 }

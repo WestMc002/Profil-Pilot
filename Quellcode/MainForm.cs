@@ -55,6 +55,8 @@ namespace ProfilPilot
         public static bool InstallNow;
         /// <summary>Prozess-ID der alten Instanz bei „--aktualisieren“; installiert wird erst nach ihrem bestätigten Ende.</summary>
         public static int InstallNowWaitFor;
+        /// <summary>Kennung des Updateauftrags bei „--aktualisieren“ (Named Pipe der alten Instanz).</summary>
+        public static string InstallNowToken;
         /// <summary>Versuchskennung aus „--nach-update &lt;Kennung&gt;“, sonst null.</summary>
         public static string UpdateAttemptId;
 
@@ -475,6 +477,15 @@ namespace ProfilPilot
                     // erst nach dem bestätigten Ende der alten Instanz installieren (Referenz: Wake on LAN 1.81,
                     // Fensterpositionen wiederherstellen 2.74: WaitForOldInstance); sonst melden und nichts tun
                     int old = InstallNowWaitFor;
+                    // zuerst den Updateauftrag der alten Instanz über die Named Pipe übernehmen und bestätigen (globale
+                    // Vorgabe vom 07.12.2026); ohne Auftrag normal weiterlaufen und nichts installieren
+                    string token = InstallNowToken;
+                    string refused = await Task.Run(() => UpdateCheck.AcceptRestart(old, token));
+                    if (refused != null)
+                    {
+                        ErrorLog.Add("Update", "Update nicht installiert – Updateauftrag " + refused);
+                        return;
+                    }
                     Msg waitProblem = await Task.Run(() => WaitForOldInstance(old, 10000));
                     if (waitProblem != null)
                     {

@@ -63,21 +63,25 @@ namespace ProfilPilot
                 args = new string[0];
             }
 
-            // "--aktualisieren <Prozess-ID> [/tray]": Profil Pilot lief mit Administratorrechten und hat sich für das Update mit
-            // normalen Rechten neu gestartet – nach dem bestätigten Ende der alten Instanz (Prozess-ID) ohne weitere Rückfrage
-            // aktualisieren (löst nie einen weiteren Neustart aus). Ohne gültige Prozess-ID wird nicht installiert.
+            // "--aktualisieren <Prozess-ID> <Kennung> [/tray]": Profil Pilot lief mit Administratorrechten und hat sich für das
+            // Update mit normalen Rechten neu gestartet. Installiert wird ohne weitere Rückfrage nur, wenn der Updateauftrag der
+            // alten Instanz über die Named Pipe mit dieser Kennung übernommen wurde (MainForm: UpdateCheck.AcceptRestart) und
+            // ihr Ende feststeht; löst nie einen weiteren Neustart aus. Ohne Prozess-ID und Kennung wird nicht installiert.
             // /tray wird angenommen, Profil Pilot hat aber keinen Infobereich.
-            if (args.Length >= 1 && args.Length <= 3 && string.Equals(args[0], "--aktualisieren", StringComparison.OrdinalIgnoreCase))
+            if (args.Length >= 1 && args.Length <= 4 && string.Equals(args[0], "--aktualisieren", StringComparison.OrdinalIgnoreCase))
             {
-                int pid = 0;
-                int next = 1;
-                if (args.Length >= 2 && int.TryParse(args[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out pid)) next = 2;
-                bool tray = args.Length == next + 1 && args[next].Equals("/tray", StringComparison.OrdinalIgnoreCase);
-                if (args.Length == next || tray)
+                int pid;
+                bool ok = args.Length >= 3 &&
+                    int.TryParse(args[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out pid) && pid > 0 &&
+                    UpdateCheck.IsAttemptId(args[2]) &&
+                    (args.Length == 3 || args[3].Equals("/tray", StringComparison.OrdinalIgnoreCase));
+                if (ok)
                 {
                     MainForm.InstallNow = true;
-                    MainForm.InstallNowWaitFor = pid;
+                    MainForm.InstallNowWaitFor = int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture);
+                    MainForm.InstallNowToken = args[2];
                 }
+                else ErrorLog.Add("Update", "Aufruf mit --aktualisieren ohne gültige Prozess-ID und Kennung – es wird nicht installiert");
                 args = new string[0];
             }
 
