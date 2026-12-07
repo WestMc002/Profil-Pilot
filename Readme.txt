@@ -115,6 +115,10 @@ notes, errors and what is still to do – for printing or for the customer.
 If the backup target is not encrypted with BitLocker, Profil Pilot points this
 out (e.g. for a USB stick).
 
+While a backup, a restore or a USMT run is in progress, the PC does not go to
+sleep on its own (the screen may turn off; closing the lid or “Sleep” by hand
+still work). Visible under “powercfg /requests”.
+
 
 Technical details
 -----------------
@@ -384,7 +388,9 @@ profile”), it restarts itself with standard rights for the update and installs
 there – with “Update now” after a confirmation, with “Update automatically”
 without one. The old instance hands over the update order through a channel with a
 one-time ID that only the own user account can open; without this order the
-new instance installs nothing. On systems without standard rights (User Account Control off or
+new instance installs nothing. Without a further confirmation it only installs
+exactly the version that was approved; if another one has been published in the
+meantime, Profil Pilot asks again. On systems without standard rights (User Account Control off or
 the built-in “Administrator” account, e.g. on Windows Server), the update runs
 with administrator rights through a protected working folder. If the Windows
 desktop belongs to another user account or the state is unclear, Profil Pilot

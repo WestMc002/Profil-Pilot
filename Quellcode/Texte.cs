@@ -1025,6 +1025,7 @@ namespace ProfilPilot
             { TextId.IncompleteKeptUnprotected, new Translation("Die halbfertige Sicherung in {0} wurde nicht automatisch gelöscht, weil der Speicherort nicht geschützt ist (andere können dort Dateien ablegen). Bitte prüfen und von Hand löschen.", "The incomplete backup in {0} was not deleted automatically because the location is not protected (others can place files there). Please check it and delete it by hand.") },
             { TextId.IncompleteUnknownKept, new Translation("Halbfertige Sicherung in {0} nur teilweise gelöscht: Es liegen dort Einträge, die nicht von diesem Lauf stammen (z. B. {1}); sie bleiben stehen.", "Incomplete backup in {0} only partly deleted: there are entries that do not come from this run (e.g. {1}); they are kept.") },
             { TextId.WorkFolderKept, new Translation("Arbeitsordner {0} bleibt stehen: Das Ende des USMT-Programms daraus ist nicht nachgewiesen ({1}). Er wird bei einem späteren Lauf erneut geprüft und gelöscht, sobald das Ende feststeht.", "Work folder {0} is kept: the end of the USMT program started from it has not been verified ({1}). It is checked again on a later run and deleted as soon as the end is certain.") },
+            { TextId.StayAwakeReason, new Translation("Profil Pilot: Sicherung, Wiederherstellung oder Umzug läuft", "Profil Pilot: backup, restore or migration running") },
         };
     }
 
@@ -1865,5 +1866,6 @@ namespace ProfilPilot
         IncompleteKeptUnprotected,
         IncompleteUnknownKept,
         WorkFolderKept,
+        StayAwakeReason,
     }
 }

@@ -333,6 +333,9 @@ namespace ProfilPilot
         public void SetJob(Job job)
         {
             _job = job;
+            // Standby nach Leerlauf verhindern, solange ein Vorgang läuft (ab 1.29, Vorbild Sync Pilot 1.129)
+            if (job != null && !_demo) StayAwake.Begin();
+            else if (job == null) StayAwake.End();
             if (job == null && _closeWhenDone) BeginInvoke(new Action(Close));
             if (job == null && _update != null && !_closeWhenDone) BeginInvoke(new Action(TryAutoUpdate)); // wartendes automatisches Update
         }
@@ -480,7 +483,8 @@ namespace ProfilPilot
                     // zuerst den Updateauftrag der alten Instanz über die Named Pipe übernehmen und bestätigen (globale
                     // Vorgabe vom 07.12.2026); ohne Auftrag normal weiterlaufen und nichts installieren
                     string token = InstallNowToken;
-                    string refused = await Task.Run(() => UpdateCheck.AcceptRestart(old, token));
+                    string approvedVersion = null, approvedSha = null;
+                    string refused = await Task.Run(() => UpdateCheck.AcceptRestart(old, token, out approvedVersion, out approvedSha));
                     if (refused != null)
                     {
                         ErrorLog.Add("Update", "Update nicht installiert – Updateauftrag " + refused);
@@ -495,7 +499,18 @@ namespace ProfilPilot
                         return;
                     }
                     await CheckForUpdates(true);
-                    if (_update != null && UpdateCheck.CanInstall(_update)) await InstallUpdate(true, true);
+                    if (_update == null || !UpdateCheck.CanInstall(_update)) return;
+                    // ohne Rückfrage nur genau das Release, dem in der alten Instanz zugestimmt wurde (Version und signierte
+                    // Prüfsumme aus dem Auftrag); ist inzwischen ein anderes veröffentlicht, erneut fragen
+                    if (!string.Equals(_update.Version, approvedVersion, StringComparison.Ordinal) ||
+                        !string.Equals(_update.Sha256, approvedSha, StringComparison.OrdinalIgnoreCase))
+                    {
+                        ErrorLog.Add("Update", "Updateauftrag für Version " + approvedVersion + ", gefunden wurde " + _update.Version +
+                            " (oder eine andere Prüfsumme) – nicht ohne neue Zustimmung installiert");
+                        await InstallUpdate(false, false);
+                        return;
+                    }
+                    await InstallUpdate(true, true);
                 });
         }
 
@@ -696,7 +711,7 @@ namespace ProfilPilot
             }
             if (restart)
             {
-                if (UpdateCheck.RestartUnelevated(false)) { _exitForUpdate = true; Close(); }
+                if (UpdateCheck.RestartUnelevated(false, _update)) { _exitForUpdate = true; Close(); }
                 return;
             }
             Post(() => { var t = InstallUpdate(true); });
@@ -739,7 +754,7 @@ namespace ProfilPilot
                 if (MessageBox.Show(this, Texte.Get(TextId.ElevatedUpdateQuestion, Ui.ShortVersion(info.Version)),
                     Texte.Get(TextId.UpdateTitle), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
                 if (Busy) return; // während der Rückfrage gestartet
-                if (UpdateCheck.RestartUnelevated(false))
+                if (UpdateCheck.RestartUnelevated(false, info))
                 {
                     _exitForUpdate = true; // die neue Instanz wartet auf die Einzelinstanz-Sperre und installiert dann
                     Close();

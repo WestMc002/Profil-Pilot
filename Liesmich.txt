@@ -115,6 +115,11 @@ und was danach noch zu tun ist – zum Ausdrucken oder für den Kunden.
 Ist das Ziel der Sicherung nicht mit BitLocker verschlüsselt, weist Profil Pilot
 darauf hin (z. B. bei einem USB-Stick).
 
+Solange eine Sicherung, eine Wiederherstellung oder ein USMT-Lauf läuft, geht
+der PC nicht von selbst in den Energiesparmodus (der Bildschirm darf ausgehen;
+Zuklappen oder „Energie sparen“ von Hand wirken weiter). Sichtbar unter
+„powercfg /requests“.
+
 
 Technik
 -------
@@ -392,7 +397,9 @@ startet es sich für das Update mit normalen Rechten neu und installiert dort �
 bei „Jetzt aktualisieren“ nach einer Rückfrage, bei „Automatisch aktualisieren“
 ohne. Den Auftrag übergibt die alte Instanz über einen nur für das eigene
 Benutzerkonto zugänglichen Kanal mit einmaliger Kennung; ohne diesen Auftrag
-installiert die neue Instanz nichts. Auf Systemen ohne normale Rechte (Benutzerkontensteuerung aus oder
+installiert die neue Instanz nichts. Ohne weitere Rückfrage installiert sie nur
+genau die Version, der zugestimmt wurde; ist inzwischen eine andere erschienen,
+fragt Profil Pilot erneut. Auf Systemen ohne normale Rechte (Benutzerkontensteuerung aus oder
 eingebautes Konto „Administrator“, etwa auf Windows Server) wird mit
 Administratorrechten über einen geschützten Arbeitsordner aktualisiert. Gehört
 die Windows-Oberfläche einem anderen Benutzerkonto oder ist der Zustand unklar,

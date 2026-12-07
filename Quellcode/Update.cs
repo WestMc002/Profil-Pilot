@@ -427,8 +427,14 @@ namespace ProfilPilot
         /// Instanz derselben EXE; erst dann meldet sie Erfolg und beendet sich. Die neue Instanz installiert nur nach
         /// übernommenem Auftrag und dem bestätigten Ende der alten, dann ohne weitere Rückfrage.
         /// </summary>
-        public static bool RestartUnelevated(bool tray)
+        public static bool RestartUnelevated(bool tray, UpdateInfo release)
         {
+            // der Auftrag nennt das zugestimmte Release (Version und SHA-256 aus dem signierten Manifest); ohne beides kein Neustart
+            if (release == null || !IsOrderVersion(release.Version) || !IsOrderSha(release.Sha256))
+            {
+                ErrorLog.Add("Profil Pilot", "Kein Neustart mit normalen Rechten – Version oder Prüfsumme des Updates fehlen");
+                return false;
+            }
             try
             {
                 bool otherUser;
@@ -456,7 +462,8 @@ namespace ProfilPilot
                     var timer = Stopwatch.StartNew();
                     ShellExecuteAsDesktop(exe, args, Path.GetDirectoryName(exe));
                     // Auftrag übergeben und Bestätigung abwarten (zusammen mit dem Start höchstens 10 s, mindestens 5 s)
-                    string problem = HandOverRestart(pipe, token, self, Math.Max(5000, 10000 - (int)timer.ElapsedMilliseconds));
+                    string problem = HandOverRestart(pipe, token, self, release.Version, release.Sha256.ToLowerInvariant(),
+                        Math.Max(5000, 10000 - (int)timer.ElapsedMilliseconds));
                     if (problem == null)
                     {
                         ErrorLog.Add("Profil Pilot", "Mit normalen Rechten neu gestartet, die neue Instanz hat den Updateauftrag übernommen");
@@ -470,9 +477,33 @@ namespace ProfilPilot
         }
 
         // ------------------------------------------------------------------ Updateauftrag über eine Named Pipe (ab 1.28)
-        // Zeile 1 (alte → neue Instanz): „<RestartOrder> <Kennung> <Prozess-ID der alten Instanz>“
+        // Zeile 1 (alte → neue Instanz): „<RestartOrder> <Kennung> <Prozess-ID der alten Instanz> <Version> <SHA-256>“
+        //   (Version und SHA-256 aus dem signierten Manifest des zugestimmten Release; Referenz Dock Pilot 1.97)
         // Zeile 2 (neue → alte Instanz): „OK <Kennung>“
-        private const string RestartOrder = "PROFILPILOT-UPDATEAUFTRAG-1";
+        private const string RestartOrder = "PROFILPILOT-UPDATEAUFTRAG-2";
+
+        /// <summary>Version im Auftrag: 2 bis 4 Zahlen (je 1–9 Ziffern) mit Punkten, höchstens 32 Zeichen.</summary>
+        private static bool IsOrderVersion(string v)
+        {
+            if (string.IsNullOrEmpty(v) || v.Length > 32) return false;
+            string[] parts = v.Split('.');
+            if (parts.Length < 2 || parts.Length > 4) return false;
+            foreach (string part in parts)
+            {
+                if (part.Length < 1 || part.Length > 9) return false;
+                foreach (char c in part) if (c < '0' || c > '9') return false;
+            }
+            return true;
+        }
+
+        /// <summary>Prüfsumme im Auftrag: SHA-256 als 64 Hex-Zeichen.</summary>
+        private static bool IsOrderSha(string sha)
+        {
+            if (sha == null || sha.Length != 64) return false;
+            foreach (char c in sha)
+                if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return false;
+            return true;
+        }
 
         private static string RestartPipeName(string token)
         {
@@ -497,7 +528,7 @@ namespace ProfilPilot
         /// Alte Instanz: auf die neue warten, prüfen, dass sie dieselbe EXE ist, Auftrag senden, Bestätigung lesen.
         /// null = übernommen, sonst der Grund (für das Fehlerprotokoll).
         /// </summary>
-        private static string HandOverRestart(NamedPipeServerStream pipe, string token, int self, int timeout)
+        private static string HandOverRestart(NamedPipeServerStream pipe, string token, int self, string version, string sha256, int timeout)
         {
             var timer = Stopwatch.StartNew();
             IAsyncResult wait = pipe.BeginWaitForConnection(null, null);
@@ -509,7 +540,7 @@ namespace ProfilPilot
                 return "Prozess-ID der Gegenseite nicht lesbar (Fehler " + Marshal.GetLastWin32Error().ToString(CultureInfo.InvariantCulture) + ")";
             if (!IsThisExe((int)client))
                 return "Verbindung von einem anderen Programm (Prozess-ID " + client.ToString(CultureInfo.InvariantCulture) + ")";
-            string order = RestartOrder + " " + token + " " + self.ToString(CultureInfo.InvariantCulture);
+            string order = RestartOrder + " " + token + " " + self.ToString(CultureInfo.InvariantCulture) + " " + version + " " + sha256;
             string answer = PipeExchange(pipe, order, true, Math.Max(1000, timeout - (int)timer.ElapsedMilliseconds), null);
             if (answer == null) return "keine Bestätigung des Updateauftrags";
             if (answer != "OK " + token) return "unerwartete Antwort der neuen Instanz";
@@ -522,8 +553,10 @@ namespace ProfilPilot
         /// übergebenen Prozess-ID stammt, dass dieser Prozess dieselbe EXE ist und dass der Auftrag Kennung und Prozess-ID
         /// enthält. null = übernommen, sonst der Grund.
         /// </summary>
-        public static string AcceptRestart(int oldPid, string token)
+        public static string AcceptRestart(int oldPid, string token, out string version, out string sha256)
         {
+            version = null;
+            sha256 = null;
             if (!IsAttemptId(token)) return "ohne gültige Kennung";
             if (oldPid <= 0 || oldPid == Process.GetCurrentProcess().Id) return "ohne gültige Prozess-ID der alten Instanz";
             try
@@ -538,9 +571,19 @@ namespace ProfilPilot
                     if ((int)server != oldPid)
                         return "Updateauftrag nicht von der alten Instanz (Prozess-ID " + server.ToString(CultureInfo.InvariantCulture) + ")";
                     if (!IsThisExe(oldPid)) return "die alte Instanz ist nicht dieses Programm";
-                    string expected = RestartOrder + " " + token + " " + oldPid.ToString(CultureInfo.InvariantCulture);
-                    string reply = PipeExchange(pipe, "OK " + token, false, 5000, expected);
-                    return reply == expected ? null : "Updateauftrag nicht übernommen";
+                    string head = RestartOrder + " " + token + " " + oldPid.ToString(CultureInfo.InvariantCulture) + " ";
+                    Predicate<string> valid = line =>
+                    {
+                        if (line == null || !line.StartsWith(head, StringComparison.Ordinal)) return false;
+                        string[] rest = line.Substring(head.Length).Split(' ');
+                        return rest.Length == 2 && IsOrderVersion(rest[0]) && IsOrderSha(rest[1]);
+                    };
+                    string reply = PipeExchange(pipe, "OK " + token, false, 5000, valid);
+                    if (!valid(reply)) return "Updateauftrag nicht übernommen";
+                    string[] parts = reply.Substring(head.Length).Split(' ');
+                    version = parts[0];
+                    sha256 = parts[1].ToLowerInvariant();
+                    return null;
                 }
             }
             catch (Exception ex) { return "Updateauftrag nicht übernommen: " + ex.Message; }
@@ -548,10 +591,10 @@ namespace ProfilPilot
 
         /// <summary>
         /// Eine Zeile austauschen, mit Zeitlimit. sendFirst: send schicken, dann eine Zeile lesen und liefern. Sonst eine Zeile
-        /// lesen; nur wenn sie expected entspricht, send schicken und warten, bis die Gegenseite sie gelesen hat. Liefert die
+        /// lesen; nur wenn accept sie annimmt, send schicken und warten, bis die Gegenseite sie gelesen hat. Liefert die
         /// gelesene Zeile oder null.
         /// </summary>
-        private static string PipeExchange(PipeStream pipe, string send, bool sendFirst, int timeout, string expected)
+        private static string PipeExchange(PipeStream pipe, string send, bool sendFirst, int timeout, Predicate<string> accept)
         {
             Task<string> t = Task.Run(() =>
             {
@@ -565,7 +608,7 @@ namespace ProfilPilot
                         return ReadPipeLine(pipe);
                     }
                     string line = ReadPipeLine(pipe);
-                    if (line == null || line != expected) return line;
+                    if (line == null || accept == null || !accept(line)) return line;
                     pipe.Write(data, 0, data.Length);
                     pipe.Flush();
                     pipe.WaitForPipeDrain();
@@ -2586,8 +2629,13 @@ function Test-Installer {
   }
   $p = Get-Process -Id $Installer -ErrorAction SilentlyContinue
   if (-not $p) { $script:endConfirmed = $true; return $false }
-  if ($instTicks -ne $null) { $now = Get-InstallerTicks; if ($now -ne $null -and $now -ne $instTicks) { $script:endConfirmed = $true; return $false }; return $true }
-  # Identitaet ungeklaert (kein Handle, keine Startzeit): Ein Prozess mit dieser ID beweist nichts. Dann zaehlt nur
+  # Startzeit vergleichbar: gleiche Startzeit = noch das Update, andere = beendet. Laesst sich die aktuelle Startzeit
+  # nicht lesen (ab 1.29, globale Vorgabe vom 07.12.2026), ist die Identitaet ebenso ungeklaert wie ohne gemerkte Startzeit.
+  if ($instTicks -ne $null) {
+    $now = Get-InstallerTicks
+    if ($now -ne $null) { if ($now -ne $instTicks) { $script:endConfirmed = $true; return $false }; return $true }
+  }
+  # Identitaet ungeklaert (kein Handle, Startzeit nicht vergleichbar): Ein Prozess mit dieser ID beweist nichts. Dann zaehlt nur
   # noch die Ergebnisdatei dieses Versuchs (oben); kommt sie nicht innerhalb einer kurzen Frist, endet das Warten,
   # und ohne Ergebnis wird ein unklarer Zustand gemeldet (kein Neustart). Nur wenn gar kein Prozess mit dieser ID
   # mehr laeuft, ist das Update sicher beendet (siehe oben).
