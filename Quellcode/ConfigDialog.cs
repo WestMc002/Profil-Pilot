@@ -125,27 +125,47 @@ namespace ProfilPilot
             intro.Fit(W - 2 * pad);
             Controls.Add(intro);
 
-            var list = new Panel { AutoScroll = true, BackColor = Ui.Card, Location = new Point(pad, intro.Bottom + S(12)), Size = new Size(W - 2 * pad, S(430)) };
-            int y = S(8), iw = list.Width - S(40);
+            // Liste als Karte mit schmaler Bildlaufleiste (ab 1.30, „Listen in Karten“): Zeilen 44 × Skalierung, getönte
+            // Gruppenzeilen über die volle Breite, feine Trennlinie oben an jeder Zeile (Einträge mit 12 × Skalierung Einzug,
+            // Gruppen über die volle Breite, nicht über der ersten Zeile); Mausrad 3 Zeilen
+            int rowH = S(44);
+            var card = new PanelCard(k, 3 * rowH) { Location = new Point(pad, intro.Bottom + S(12)), Size = new Size(W - 2 * pad, S(430)) };
+            var list = card.Inner;
+            int vw = card.Width - card.Padding.Horizontal - S(14); // sichtbare Breite (ohne schmale Leiste)
+            int y = 0, rows = 0;
+            Color tint = ScrollCard.GroupTint;
+            Action<int, bool> separator = (top, full) =>
+            {
+                if (rows == 0) return; // keine Linie über der ersten Zeile
+                int x = full ? 0 : S(12);
+                var line = new Panel { BackColor = Ui.Border, Location = new Point(x, top), Size = new Size(vw - x, 1) };
+                list.Controls.Add(line);
+                line.BringToFront();
+            };
             foreach (var sec in Sections)
             {
                 var section = _doc.DocumentElement[sec[0]];
                 if (section == null) continue;
                 var items = section.ChildNodes.OfType<XmlElement>().Where(x => x.Name == "component").ToList();
                 if (items.Count == 0) continue;
+                if (rows == 0) card.TopAir = tint; // erste Zeile ist eine getönte Gruppe: Luft oben in deren Farbe
                 var head = new Label
                 {
                     Text = sec[1],
                     AutoSize = false,
+                    UseMnemonic = false,
                     Font = new Font("Segoe UI Semibold", 9f),
                     ForeColor = Ui.Muted,
-                    BackColor = Ui.Card,
-                    TextAlign = ContentAlignment.BottomLeft,
-                    Location = new Point(S(12), y),
-                    Size = new Size(iw, S(26))
+                    BackColor = tint,
+                    TextAlign = ContentAlignment.MiddleLeft,
+                    Padding = new Padding(S(10), 0, 0, 0),
+                    Location = new Point(0, y),
+                    Size = new Size(vw, rowH)
                 };
                 list.Controls.Add(head);
-                y += S(28);
+                separator(y, true);
+                y += rowH;
+                rows++;
                 foreach (var el in items)
                 {
                     string name = el.GetAttribute("displayname");
@@ -154,18 +174,20 @@ namespace ProfilPilot
                     {
                         BackColor = Ui.Card,
                         Checked = el.GetAttribute("migrate") != "no",
-                        Location = new Point(S(10), y),
-                        Size = new Size(iw, S(32))
+                        Location = new Point(S(12), y + 1),
+                        Size = new Size(vw - S(24), rowH - 1)
                     };
                     list.Controls.Add(check);
+                    separator(y, false);
                     _checks.Add(new KeyValuePair<XmlElement, ModernCheck>(el, check));
-                    y += S(32);
+                    y += rowH;
+                    rows++;
                 }
-                y += S(8);
             }
-            Controls.Add(list);
+            // Luft unter der letzten Zeile hat die Karte selbst (je 4 × Skalierung oben und unten)
+            Controls.Add(card);
 
-            int by = list.Bottom + S(16);
+            int by = card.Bottom + S(16);
             var all = new ModernButton(Texte.Get(TextId.All), '\0', false, k) { Margin = Padding.Empty };
             all.Click += (s, e) => { foreach (var c in _checks) c.Value.Checked = true; };
             var none = new ModernButton(Texte.Get(TextId.NoneButton), '\0', false, k) { Margin = Padding.Empty };

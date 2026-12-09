@@ -20,7 +20,7 @@ namespace ProfilPilot
         public readonly Label Status;
         public readonly ProgressLine Bar;
         public readonly Label Current;
-        public readonly ModernTextBox Log;
+        public readonly LogCard Log; // ab 1.30 als Karte mit schmaler Bildlaufleiste („Listen in Karten“)
         private readonly Timer _timer = new Timer { Interval = 100 };
         private Job _job;
 
@@ -30,11 +30,7 @@ namespace ProfilPilot
             Status = new Label { AutoSize = false, AutoEllipsis = true, UseMnemonic = false, ForeColor = Ui.Muted, BackColor = Ui.Card, TextAlign = ContentAlignment.MiddleLeft, Text = Texte.Get(TextId.NotStarted) };
             Bar = new ProgressLine(k) { BackColor = Ui.Card };
             Current = new Label { AutoSize = false, AutoEllipsis = true, UseMnemonic = false, ForeColor = Ui.Muted, BackColor = Ui.Card, TextAlign = ContentAlignment.MiddleLeft, Font = new Font("Segoe UI", 8.75f) };
-            Log = new ModernTextBox(k, true, 9);
-            Log.Box.ReadOnly = true;
-            Log.Box.WordWrap = true;
-            Log.Box.MaxLength = 0;
-            Log.Box.Font = new Font("Segoe UI", 9f);
+            Log = new LogCard(k, 9);
             _timer.Tick += (s, e) => Tick();
         }
 

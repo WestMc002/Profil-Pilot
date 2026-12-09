@@ -835,13 +835,10 @@ namespace ProfilPilot
         {
             // Owner: diese Instanz von Profil Pilot (Prozess-ID und Startzeit). Nur sie kann aus diesem Ordner etwas starten;
             // bleibt das Kennzeichen ohne Prozess-ID zurück, lässt sich so später das Ende nachweisen (siehe PendingMayRun).
-            long ownerStart = 0;
+            // Startzeiten ab 1.30 über GetProcessTimes (ProcessTimes), nicht über Process.StartTime
+            long ownerStart = ProcessTimes.Self();
             int owner;
-            using (var self = Process.GetCurrentProcess())
-            {
-                owner = self.Id;
-                try { ownerStart = self.StartTime.ToUniversalTime().Ticks; } catch { }
-            }
+            using (var self = Process.GetCurrentProcess()) owner = self.Id;
             WriteMarkerAtomic(work, "PID=0\r\nStart=0\r\nOwner=" + owner.ToString(CultureInfo.InvariantCulture) +
                 "\r\nOwnerStart=" + ownerStart.ToString(CultureInfo.InvariantCulture) + "\r\n");
         }
@@ -875,16 +872,12 @@ namespace ProfilPilot
         /// <summary>Nach dem Start: Prozess-ID und Startzeit eintragen (damit lässt sich das Ende später nachweisen).</summary>
         private static void WriteRunMarker(string work, Process p)
         {
-            long start = 0;
-            try { start = p.StartTime.ToUniversalTime().Ticks; } catch { }
+            long start = ProcessTimes.Of(p.Id);
             // Besitzer bleibt mit eingetragen: geht das Ersetzen schief, steht weiter das vollständige Startkennzeichen
-            long ownerStart = 0;
+            // Startzeiten ab 1.30 über GetProcessTimes (ProcessTimes), nicht über Process.StartTime
+            long ownerStart = ProcessTimes.Self();
             int owner;
-            using (var self = Process.GetCurrentProcess())
-            {
-                owner = self.Id;
-                try { ownerStart = self.StartTime.ToUniversalTime().Ticks; } catch { }
-            }
+            using (var self = Process.GetCurrentProcess()) owner = self.Id;
             WriteMarkerAtomic(work, "PID=" + p.Id.ToString(CultureInfo.InvariantCulture) + "\r\nStart=" + start.ToString(CultureInfo.InvariantCulture) +
                 "\r\nOwner=" + owner.ToString(CultureInfo.InvariantCulture) + "\r\nOwnerStart=" + ownerStart.ToString(CultureInfo.InvariantCulture) + "\r\n");
         }
@@ -917,30 +910,31 @@ namespace ProfilPilot
             }
             // ohne Prozess-ID (Start begonnen, Prozessdaten nicht eingetragen): Ende über Besitzer und Prozessliste nachweisen
             if (pid <= 0) return PendingMayRun(work, owner, ownerStart, out why);
-            if (SameProcessRunning(pid, start)) { why = "Prozess-ID " + pid.ToString(CultureInfo.InvariantCulture) + " läuft noch oder ist nicht prüfbar"; return true; }
+            if (ProcessTimes.StillRunning(pid, start, WorkExeNames(work))) { why = "Prozess-ID " + pid.ToString(CultureInfo.InvariantCulture) + " läuft noch oder ist nicht prüfbar"; return true; }
             return false;
         }
 
         /// <summary>
-        /// Läuft der Prozess mit dieser ID und Startzeit noch? Unklare Fälle (Startzeit 0 oder nicht abfragbar) gelten als
-        /// laufend; keine solche ID oder eine andere Startzeit (ID neu vergeben) als beendet.
+        /// Namen der Programme im Arbeitsordner (ohne Endung). Gehört eine gespeicherte Prozess-ID inzwischen einem Programm
+        /// mit anderem Namen, gilt der USMT-Prozess als beendet (ProcessTimes.StillRunning). null, wenn nicht lesbar.
         /// </summary>
-        private static bool SameProcessRunning(int pid, long start)
+        private static string[] WorkExeNames(string work)
         {
-            Process p;
-            try { p = Process.GetProcessById(pid); }
-            catch (ArgumentException) { return false; }
-            catch { return true; }
-            using (p)
+            try
             {
-                try
-                {
-                    if (p.HasExited) return false;
-                    if (start == 0) return true;
-                    return p.StartTime.ToUniversalTime().Ticks == start;
-                }
-                catch { return true; }
+                var names = new List<string>();
+                foreach (string f in Directory.EnumerateFiles(work, "*.exe", SearchOption.AllDirectories))
+                    names.Add(System.IO.Path.GetFileNameWithoutExtension(f));
+                return names.Count > 0 ? names.ToArray() : null;
             }
+            catch { return null; }
+        }
+
+        /// <summary>Prozessname dieser EXE (für den Besitzer eines Kennzeichens).</summary>
+        private static string[] OwnNames()
+        {
+            try { using (var self = Process.GetCurrentProcess()) return new[] { self.ProcessName }; }
+            catch { return null; }
         }
 
         /// <summary>
@@ -953,7 +947,7 @@ namespace ProfilPilot
         {
             why = null;
             if (owner <= 0 || ownerStart == 0) { why = "Kennzeichen ohne Prozess-ID und ohne Besitzer"; return true; }
-            if (SameProcessRunning(owner, ownerStart)) { why = "Profil Pilot (Prozess-ID " + owner.ToString(CultureInfo.InvariantCulture) + ") läuft noch"; return true; }
+            if (ProcessTimes.StillRunning(owner, ownerStart, OwnNames())) { why = "Profil Pilot (Prozess-ID " + owner.ToString(CultureInfo.InvariantCulture) + ") läuft noch"; return true; }
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             try
             {
