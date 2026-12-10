@@ -484,10 +484,10 @@ namespace ProfilPilot
         public const int TextGap = 8;
 
         /// <summary>
-        /// Höhe der unsichtbaren Leerzeile unter dem letzten Eintrag: 3 × Skalierung bei Menüs ohne Kopf (globale Vorgabe vom
-        /// 10.12.2026, Vorlage Dock Pilot 1.99; 6 nur beim Tray-Menü mit Kopf, das Profil Pilot nicht hat).
+        /// Höhe der unsichtbaren Leerzeile unter dem letzten Eintrag: 4 × Skalierung bei Menüs ohne Kopf (globale Vorgabe vom
+        /// 10.12.2026, ab 1.31 4 statt 3 nach Entscheidung des Nutzers; 6 nur beim Tray-Menü mit Kopf, das Profil Pilot nicht hat).
         /// </summary>
-        public const int BottomSpace = 3;
+        public const int BottomSpace = 4;
 
         /// <summary>Unten eine unsichtbare Leerzeile anhängen (Windows ignoriert Padding.Bottom bei Menüs).</summary>
         public static void AddBottomSpacer(ToolStrip strip, float scale)
