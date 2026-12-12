@@ -930,13 +930,6 @@ namespace ProfilPilot
             catch { return null; }
         }
 
-        /// <summary>Prozessname dieser EXE (für den Besitzer eines Kennzeichens).</summary>
-        private static string[] OwnNames()
-        {
-            try { using (var self = Process.GetCurrentProcess()) return new[] { self.ProcessName }; }
-            catch { return null; }
-        }
-
         /// <summary>
         /// Kennzeichen ohne Prozess-ID: Das Ende ist nachgewiesen, wenn (1) die Instanz von Profil Pilot, die es angelegt hat,
         /// beendet ist (nur sie startet aus diesem Ordner; solange sie läuft, könnte sie den Start noch abschließen) und
@@ -947,7 +940,9 @@ namespace ProfilPilot
         {
             why = null;
             if (owner <= 0 || ownerStart == 0) { why = "Kennzeichen ohne Prozess-ID und ohne Besitzer"; return true; }
-            if (ProcessTimes.StillRunning(owner, ownerStart, OwnNames())) { why = "Profil Pilot (Prozess-ID " + owner.ToString(CultureInfo.InvariantCulture) + ") läuft noch"; return true; }
+            // ohne Namensvergleich (ab 1.32): Die startende Instanz kann eine anders benannte EXE sein; ist ihre Startzeit
+            // nicht lesbar, bleibt ihr Zustand ungeklärt und der Ordner stehen
+            if (ProcessTimes.StillRunning(owner, ownerStart)) { why = "Profil Pilot (Prozess-ID " + owner.ToString(CultureInfo.InvariantCulture) + ") läuft noch"; return true; }
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             try
             {
