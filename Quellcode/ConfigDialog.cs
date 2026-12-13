@@ -127,7 +127,8 @@ namespace ProfilPilot
 
             // Liste als Karte mit schmaler Bildlaufleiste (ab 1.30, „Listen in Karten“): Zeilen 44 × Skalierung, getönte
             // Gruppenzeilen über die volle Breite, feine Trennlinie oben an jeder Zeile (Einträge mit 12 × Skalierung Einzug,
-            // Gruppen über die volle Breite, nicht über der ersten Zeile); Mausrad 3 Zeilen
+            // Gruppen und der erste Eintrag direkt unter einer Gruppe über die volle Breite (ab 1.34, Regel vom 13.12.2026),
+            // nicht über der ersten Zeile); Mausrad 3 Zeilen
             int rowH = S(44);
             var card = new PanelCard(k, 3 * rowH) { Location = new Point(pad, intro.Bottom + S(12)), Size = new Size(W - 2 * pad, S(430)) };
             var list = card.Inner;
@@ -178,7 +179,7 @@ namespace ProfilPilot
                         Size = new Size(vw - S(24), rowH - 1)
                     };
                     list.Controls.Add(check);
-                    separator(y, false);
+                    separator(y, items[0] == el); // direkt unter der Gruppenzeile über die volle Breite
                     _checks.Add(new KeyValuePair<XmlElement, ModernCheck>(el, check));
                     y += rowH;
                     rows++;
