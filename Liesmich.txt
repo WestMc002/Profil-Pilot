@@ -399,7 +399,9 @@ ohne. Den Auftrag übergibt die alte Instanz über einen nur für das eigene
 Benutzerkonto zugänglichen Kanal mit einmaliger Kennung; ohne diesen Auftrag
 installiert die neue Instanz nichts. Ohne weitere Rückfrage installiert sie nur
 genau die Version, der zugestimmt wurde; ist inzwischen eine andere erschienen,
-fragt Profil Pilot erneut. Auf Systemen ohne normale Rechte (Benutzerkontensteuerung aus oder
+fragt Profil Pilot erneut. Wird danach nichts installiert (etwa weil es kein
+Update mehr gibt), prüft Profil Pilot wie nach jedem Start normal auf Updates.
+Auf Systemen ohne normale Rechte (Benutzerkontensteuerung aus oder
 eingebautes Konto „Administrator“, etwa auf Windows Server) wird mit
 Administratorrechten über einen geschützten Arbeitsordner aktualisiert. Gehört
 die Windows-Oberfläche einem anderen Benutzerkonto oder ist der Zustand unklar,

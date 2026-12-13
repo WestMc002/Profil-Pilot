@@ -64,11 +64,16 @@ jobs:
           New-Item -ItemType Directory -Path 'notes' -Force | Out-Null
           $all = @('${{ steps.ver.outputs.new }}') + ('${{ steps.ver.outputs.refresh }}' -split ' ') | Where-Object { $_ }
           foreach ($ver in $all) {
-            # "Änderungen" = Zeilen mit "- " aus dem neuesten Commit, dessen Titel genau diese Version nennt
-            # (1.27 darf nicht auf 1.270 oder 1.27.2026.1206 passen)
-            $genau = '^[0-9a-f]+ Profil Pilot ' + [regex]::Escape($ver) + '(?=[ :]|$)'
+            # "Änderungen" = Zeilen mit "- " aus dem Commit mit genau dem Titel "Profil Pilot <Version> – Änderungen"
+            # (ab 1.33, Vorlage Sync Pilot 1.148); ältere Versionen ohne solchen Commit: der neueste Commit, dessen Titel
+            # genau diese Version nennt (1.27 darf nicht auf 1.270 oder 1.27.2026.1206 passen)
+            $titel = 'Profil Pilot ' + $ver + ' ' + [char]0x2013 + ' Änderungen'
             $sha = $null
-            $treffer = git log --format='%H %s' | Where-Object { $_ -match $genau } | Select-Object -First 1
+            $treffer = git log --format='%H %s' | Where-Object { $_.Substring($_.IndexOf(' ') + 1) -ceq $titel } | Select-Object -First 1
+            if (-not $treffer) {
+              $genau = '^[0-9a-f]+ Profil Pilot ' + [regex]::Escape($ver) + '(?=[ :]|$)'
+              $treffer = git log --format='%H %s' | Where-Object { $_ -match $genau } | Select-Object -First 1
+            }
             if ($treffer) { $sha = $treffer.Split(' ')[0] }
             if (-not $sha) { $sha = git rev-parse HEAD }
             $body = git log -1 --format=%b $sha

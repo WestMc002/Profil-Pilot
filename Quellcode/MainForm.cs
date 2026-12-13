@@ -488,6 +488,7 @@ namespace ProfilPilot
                     if (refused != null)
                     {
                         ErrorLog.Add("Update", "Update nicht installiert – Updateauftrag " + refused);
+                        InstallNow = false; // ohne Auftrag normal weiterlaufen, die Update-Prüfung läuft wie nach jedem Start
                         return;
                     }
                     Msg waitProblem = await Task.Run(() => WaitForOldInstance(old, 10000));
@@ -496,10 +497,11 @@ namespace ProfilPilot
                         ErrorLog.Add("Update", "Update nicht installiert: " + waitProblem.De);
                         MessageBox.Show(this, Texte.Get(TextId.UpdateNotInstalledRestart, waitProblem),
                             Texte.Get(TextId.UpdateTitle), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        await EndInstallNow();
                         return;
                     }
                     await CheckForUpdates(true);
-                    if (_update == null || !UpdateCheck.CanInstall(_update)) return;
+                    if (_update == null || !UpdateCheck.CanInstall(_update)) { await EndInstallNow(); return; }
                     // ohne Rückfrage nur genau das Release, dem in der alten Instanz zugestimmt wurde (Version und signierte
                     // Prüfsumme aus dem Auftrag); ist inzwischen ein anderes veröffentlicht, erneut fragen
                     if (!string.Equals(_update.Version, approvedVersion, StringComparison.Ordinal) ||
@@ -508,10 +510,26 @@ namespace ProfilPilot
                         ErrorLog.Add("Update", "Updateauftrag für Version " + approvedVersion + ", gefunden wurde " + _update.Version +
                             " (oder eine andere Prüfsumme) – nicht ohne neue Zustimmung installiert");
                         await InstallUpdate(false, false);
+                        if (!_exitForUpdate) await EndInstallNow();
                         return;
                     }
                     await InstallUpdate(true, true);
+                    if (!_exitForUpdate) await EndInstallNow();
                 });
+        }
+
+        /// <summary>
+        /// Updateauftrag übernommen, aber nichts installiert (kein Update mehr, anderes Release abgelehnt, Installation
+        /// gescheitert, Ende der alten Instanz nicht bestätigt): den Merker für die sofortige Installation zurücksetzen und
+        /// die normale Update-Prüfung wie nach einem Start ausführen (mit „Automatisch aktualisieren“). Sonst bliebe
+        /// „--aktualisieren“ für die ganze Sitzung stehen (globale Vorgabe vom 13.12.2026, Referenz: RDP Pilot ab 1.74).
+        /// </summary>
+        private async Task EndInstallNow()
+        {
+            InstallNow = false;
+            if (_exitForUpdate || IsDisposed) return;
+            ErrorLog.Add("Update", "Updateauftrag ohne Installation beendet – normale Update-Prüfung");
+            await CheckForUpdates(false, true);
         }
 
         /// <summary>

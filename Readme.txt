@@ -390,7 +390,9 @@ without one. The old instance hands over the update order through a channel with
 one-time ID that only the own user account can open; without this order the
 new instance installs nothing. Without a further confirmation it only installs
 exactly the version that was approved; if another one has been published in the
-meantime, Profil Pilot asks again. On systems without standard rights (User Account Control off or
+meantime, Profil Pilot asks again. If nothing is installed after that (e.g.
+because there is no update any more), Profil Pilot checks for updates as after
+any start. On systems without standard rights (User Account Control off or
 the built-in “Administrator” account, e.g. on Windows Server), the update runs
 with administrator rights through a protected working folder. If the Windows
 desktop belongs to another user account or the state is unclear, Profil Pilot
