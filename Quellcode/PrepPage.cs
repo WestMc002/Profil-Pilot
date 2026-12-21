@@ -63,7 +63,7 @@ namespace ProfilPilot
             {
                 Text = text + L.T("\r\n\r\nDie Exportdatei ist nicht verschlüsselt: nach dem Import löschen und nicht in der Sicherung liegen lassen. Einfacher, wenn vorhanden: im Browser mit dem Google- bzw. Microsoft-Konto anmelden und synchronisieren.")
             };
-            var button = new ModernButton(L.T("Passwortseite öffnen"), MenuHelper.Key, false, k) { Margin = Padding.Empty };
+            var button = new ModernButton(L.T("Passwortseite öffnen"), MenuHelper.Key, false, k) { Margin = Padding.Empty, HeightUnits = 32 };
             button.Click += (s, e) =>
             {
                 if (!Browsers.Open(exe, url))

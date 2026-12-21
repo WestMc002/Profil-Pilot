@@ -223,6 +223,7 @@ namespace ProfilPilot
             CancelButton2 = new ModernButton(L.T("Abbrechen"), '\0', false, k) { Enabled = false, Margin = Padding.Empty };
             StartButton = new ModernButton(startText, startGlyph, true, k) { Margin = Padding.Empty };
             ReportButton = new ModernButton(L.T("Bericht öffnen"), MenuHelper.Document, false, k) { Visible = false, Margin = Padding.Empty };
+            ModernButton.SameWidth(CancelButton2, StartButton);
             ReportButton.Click += (s, e) => { if (!string.IsNullOrEmpty(LastReport) && File.Exists(LastReport)) Ui.Open(LastReport); };
             CancelButton2.Click += (s, e) =>
             {

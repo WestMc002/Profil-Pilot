@@ -161,17 +161,16 @@ namespace ProfilPilot
             for (int i = 0; i < spec.Count; i++)
             {
                 var b = new ModernButton(spec[i].Key, '\0', i == index, k) { DialogResult = spec[i].Value, Margin = Padding.Empty };
-                b.UpdateSize();
                 b.Click += (s, e) => _pressed = true;
-                if (b.Width < S(110)) b.Width = S(110);
                 list.Add(b);
             }
+            ModernButton.SameWidth(list.ToArray()); // 120 × 36, alle gleich breit (ab 1.36)
             int x = W - pad;
             for (int i = list.Count - 1; i >= 0; i--)
             {
                 x -= list[i].Width;
                 list[i].Location = new Point(x, y);
-                x -= S(8);
+                x -= S(10);
                 Controls.Add(list[i]);
             }
             AcceptButton = list[index];

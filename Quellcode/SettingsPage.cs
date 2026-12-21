@@ -100,7 +100,8 @@ namespace ProfilPilot
 
             // ---------- Knöpfe ----------
             _cancel = new ModernButton(L.T("Abbrechen"), '\0', false, k) { Margin = Padding.Empty };
-            _save = new ModernButton(L.T("Speichern"), '\0', true, k) { Margin = Padding.Empty };
+            _save = new ModernButton(L.T("Speichern"), MenuHelper.Save, true, k) { Margin = Padding.Empty };
+            ModernButton.SameWidth(_cancel, _save);
             _save.Click += (s, e) => Save();
             _cancel.Click += (s, e) => Cancel();
             _error = new InfoBar(k) { BackColor = Ui.Back, Visible = false };
@@ -168,7 +169,7 @@ namespace ProfilPilot
         /// <summary>Aktionszeile: Titel, grau die Erklärung, rechts ein Knopf (wirkt sofort).</summary>
         private ModernButton ActionRow(CardPanel card, string title, string desc, string button, char glyph, Func<Action> action)
         {
-            var b = new ModernButton(button, glyph, false, k) { Margin = Padding.Empty };
+            var b = new ModernButton(button, glyph, false, k) { Margin = Padding.Empty, HeightUnits = 32 }; // Knopf in einer Kartenzeile
             b.AccessibleName = title;
             b.Click += (s, e) => { var a = action(); if (a != null) a(); };
             var t = new Label { Text = title, ForeColor = Ui.Text, BackColor = Ui.Card, AutoSize = true, UseMnemonic = false };

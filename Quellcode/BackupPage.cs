@@ -58,17 +58,17 @@ namespace ProfilPilot
                 ForeColor = Ui.Text,
                 Text = L.T("Einige Ordner liegen in OneDrive. Sie kommen im neuen Profil von selbst wieder, sobald sich der Benutzer dort mit demselben OneDrive-Konto anmeldet. Sichern würde sie nur doppelt kopieren.")
             };
-            _oneDriveOff = new ModernButton(L.T("OneDrive-Ordner abwählen"), MenuHelper.Cloud, false, k) { Margin = Padding.Empty };
+            _oneDriveOff = new ModernButton(L.T("OneDrive-Ordner abwählen"), MenuHelper.Cloud, false, k) { Margin = Padding.Empty, HeightUnits = 32 };
             _oneDriveOff.Click += (s, e) =>
             {
                 foreach (var row in Rows.Where(x => x.Item.OneDrive)) row.Checked = false;
                 UpdateOneDrive();
             };
             // Alle abwählen (z. B. um nur einen Ordner zu sichern) bzw. Standardauswahl (alles) wiederherstellen – wie Deploy Pilot
-            _selectNone = new ModernButton(L.T("Alle abwählen"), '\0', false, k) { Margin = Padding.Empty, HeightUnits = 30 };
+            _selectNone = new ModernButton(L.T("Alle abwählen"), MenuHelper.ClearSelection, false, k) { Margin = Padding.Empty, HeightUnits = 32 };
             _selectNone.UpdateSize();
             _selectNone.Click += (s, e) => { foreach (var row in Rows) row.Checked = false; UpdateOneDrive(); };
-            _selectDefault = new ModernButton(L.T("Standard"), '\0', false, k) { Margin = Padding.Empty, HeightUnits = 30 };
+            _selectDefault = new ModernButton(L.T("Standard"), MenuHelper.Refresh, false, k) { Margin = Padding.Empty, HeightUnits = 32 };
             _selectDefault.UpdateSize();
             _selectDefault.Click += (s, e) => { foreach (var row in Rows) row.Checked = true; UpdateOneDrive(); };
             _list = BuildRows(_items);
@@ -102,9 +102,9 @@ namespace ProfilPilot
                 ForeColor = Ui.Muted,
                 Text = L.T("Zusätzliche Ordner, z. B. C:\\Daten oder ein Ordner im Profil. Sie erscheinen oben unter „Weitere Ordner“. Liegt ein Ordner im Profil, landet er beim Wiederherstellen an der gleichen Stelle im neuen Profil.")
             };
-            _addExtra = new ModernButton(L.T("Ordner hinzufügen …"), MenuHelper.Add, false, k) { Margin = Padding.Empty };
+            _addExtra = new ModernButton(L.T("Ordner hinzufügen …"), MenuHelper.Add, false, k) { Margin = Padding.Empty, HeightUnits = 32 };
             _addExtra.Click += (s, e) => AddExtra();
-            _removeExtra = new ModernButton(L.T("Ordner entfernen …"), MenuHelper.Delete, false, k) { Margin = Padding.Empty };
+            _removeExtra = new ModernButton(L.T("Ordner entfernen …"), MenuHelper.Delete, false, k) { Margin = Padding.Empty, HeightUnits = 32 };
             _removeExtra.Click += (s, e) => ShowRemoveMenu();
             var extras = AddCard(L.T("Weitere Ordner"), (x, y, w) =>
             {

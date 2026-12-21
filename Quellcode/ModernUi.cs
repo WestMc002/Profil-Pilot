@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -361,8 +362,15 @@ namespace ProfilPilot
         private bool _hover, _down;
         public bool Primary;
         public char Glyph;
-        /// <summary>Feste Höhe in Einheiten (Standard 40, in Listenzeilen kleiner).</summary>
-        public int HeightUnits = 40;
+        private int _heightUnits = 36;
+        /// <summary>Feste Höhe in Einheiten (ab 1.36 nach „Knopfgröße und Aussehen“ vom 21.12.2026): 36 für Fußknöpfe,
+        /// Knopfleisten und Rückfragen (mindestens 120 breit, 16 Rand je Seite, Text 10,5 pt halbfett), 32 bzw. 30 für
+        /// Knöpfe in einer Kartenzeile (mindestens 96 breit, 12 Rand je Seite, Text 10 pt).</summary>
+        public int HeightUnits
+        {
+            get { return _heightUnits; }
+            set { _heightUnits = value; if (k > 0) UpdateSize(); }
+        }
         /// <summary>Als Auswahlfeld zeichnen: Text links, Pfeil nach unten rechts (wie eine Auswahlliste in Windows 11).</summary>
         public bool DropDown;
 
@@ -375,24 +383,73 @@ namespace ProfilPilot
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             FlatStyle = FlatStyle.Flat;
             FlatAppearance.BorderSize = 0;
-            Font = new Font("Segoe UI Semibold", 9.5f);
             Cursor = Cursors.Hand;
             Margin = new Padding(0, 0, (int)(10 * k), 0);
             AutoSize = false;
             UpdateSize();
         }
 
+        private int _fixedWidth;
         /// <summary>Feste Breite in Pixeln (0 = nach dem Text). Für Auswahlfelder und Knöpfe mit wechselndem Text.</summary>
-        public int FixedWidth { get; set; }
+        public int FixedWidth
+        {
+            get { return _fixedWidth; }
+            set { _fixedWidth = value; if (k > 0) UpdateSize(); }
+        }
         /// <summary>Symbol und Text links statt mittig (bei FixedWidth: Symbole mehrerer Knöpfe stehen untereinander).</summary>
         public bool AlignLeft { get; set; }
 
+        /// <summary>Knopf in einer Kartenzeile (Höhe bis 32): kleinere Schrift, Rand und Mindestbreite.</summary>
+        private bool RowStyle
+        {
+            get { return _heightUnits <= 32; }
+        }
+
+        /// <summary>Halbfette Knopfschrift: Segoe UI Variable Text (Windows 11), sonst Segoe UI.</summary>
+        private static Font ButtonFont(float size)
+        {
+            Font f;
+            if (!s_fonts.TryGetValue(size, out f))
+            {
+                bool variable = false;
+                try
+                {
+                    using (var fonts = new InstalledFontCollection())
+                        foreach (var fam in fonts.Families)
+                            if (fam.Name == "Segoe UI Variable Text Semibold") { variable = true; break; }
+                }
+                catch { }
+                f = new Font(variable ? "Segoe UI Variable Text Semibold" : "Segoe UI Semibold", size);
+                s_fonts[size] = f;
+            }
+            return f;
+        }
+        private static readonly Dictionary<float, Font> s_fonts = new Dictionary<float, Font>();
+
+        /// <summary>Platz für das Symbol vor dem Text: 16 Symbol + 8 Abstand (ohne Text nur 16).</summary>
+        private int IconSpace
+        {
+            get { return Glyph == '\0' ? 0 : (int)Math.Round((string.IsNullOrEmpty(Text) ? 16 : 24) * k); }
+        }
+
         public void UpdateSize()
         {
-            int tw = string.IsNullOrEmpty(Text) ? 0 : TextRenderer.MeasureText(Text, Font).Width;
-            int icon = Glyph == '\0' ? 0 : (int)((string.IsNullOrEmpty(Text) ? 16 : 26) * k);
-            int pad = (int)((string.IsNullOrEmpty(Text) ? 24 : 36) * k);
-            Size = new Size(FixedWidth > 0 ? FixedWidth : tw + icon + pad, (int)(HeightUnits * k));
+            Font = ButtonFont(RowStyle ? 10f : 10.5f);
+            int h = (int)Math.Round(_heightUnits * k);
+            if (FixedWidth > 0) { Size = new Size(FixedWidth, h); return; }
+            if (string.IsNullOrEmpty(Text)) { Size = new Size(h, h); return; } // Symbolknopf: quadratisch
+            int tw = TextRenderer.MeasureText(Text, Font, new Size(int.MaxValue, h), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width;
+            int pad = (int)Math.Round((RowStyle ? 12 : 16) * k);
+            int min = (int)Math.Round((RowStyle ? 96 : 120) * k);
+            Size = new Size(Math.Max(min, tw + IconSpace + 2 * pad), h);
+        }
+
+        /// <summary>Knöpfe eines Paars bzw. einer Gruppe gleich breit machen (der breiteste zählt).</summary>
+        public static void SameWidth(params ModernButton[] buttons)
+        {
+            int w = 0;
+            foreach (var b in buttons) { b.FixedWidth = 0; w = Math.Max(w, b.Width); }
+            foreach (var b in buttons) b.FixedWidth = w;
         }
 
         protected override void OnTextChanged(EventArgs e)
@@ -447,12 +504,14 @@ namespace ProfilPilot
                 }
                 return;
             }
-            int tw = string.IsNullOrEmpty(Text) ? 0 : TextRenderer.MeasureText(Text, Font).Width;
-            int icon = Glyph == '\0' ? 0 : (int)((string.IsNullOrEmpty(Text) ? 16 : 26) * k);
-            int x = AlignLeft ? (int)(18 * k) : (Width - tw - icon) / 2;
+            const TextFormatFlags tf = TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+            int tw = string.IsNullOrEmpty(Text) ? 0 : TextRenderer.MeasureText(g, Text, Font, new Size(int.MaxValue, Height), tf).Width;
+            int icon = IconSpace;
+            // Symbol 16 × 16 senkrecht genau auf der Knopfmitte, Symbol und Text zusammen waagerecht mittig
+            int x = AlignLeft ? (int)Math.Round((RowStyle ? 12 : 16) * k) : (Width - tw - icon) / 2;
             if (Glyph != '\0')
             {
-                int gs = (int)(16 * k);
+                int gs = (int)Math.Round(16 * k);
                 var img = MenuHelper.Glyph(Glyph, text, gs);
                 if (img != null)
                 {
@@ -462,8 +521,7 @@ namespace ProfilPilot
                 x += icon;
             }
             if (tw > 0)
-                TextRenderer.DrawText(g, Text, Font, new Rectangle(x, 0, tw + 2, Height), text,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g, Text, Font, new Rectangle(x, 0, tw + 2, Height), text, tf);
         }
     }
 
@@ -1109,7 +1167,8 @@ namespace ProfilPilot
                 else MessageBox.Show(this, L.F("{0} wurde im Programmordner nicht gefunden.", Path.GetFileName(p)), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
             };
             var close = new ModernButton(L.T("Schließen"), '\0', true, k) { DialogResult = DialogResult.Cancel };
-            int gap = S(14);
+            ModernButton.SameWidth(manual, close);
+            int gap = S(10);
             int total = manual.Width + close.Width + gap;
             int bx = (W - total) / 2;
             manual.Location = new Point(bx, y);
@@ -1207,8 +1266,7 @@ namespace ProfilPilot
             tip.SetToolTip(install, L.T("Programm beenden, auf die neue Version aktualisieren und neu starten"));
             foreach (var b in new[] { check, install, page })
             {
-                b.HeightUnits = 30;
-                b.UpdateSize();
+                b.HeightUnits = 32; // Knopf in einer Kartenzeile (ab 1.36)
                 cell.Controls.Add(b);
             }
             cell.Controls.Add(glyph);

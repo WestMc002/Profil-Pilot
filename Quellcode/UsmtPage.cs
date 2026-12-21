@@ -193,6 +193,7 @@ namespace ProfilPilot
             _tip.SetToolTip(_loadPassword.Box, L.T("Kennwort, mit dem die Sicherung verschlüsselt wurde"));
             _loadInfo = new WrapLabel { ForeColor = Ui.Muted };
             _check = Button(L.T("Konto prüfen"), MenuHelper.Search, false);
+            _check.HeightUnits = 32; // neben dem Eingabefeld
             _check.Click += (s, e) => CheckAccount(true);
             _loadStart = Button(L.T("Profil wiederherstellen"), MenuHelper.Download, true);
             _loadStart.Click += async (s, e) => await LoadAsync();
@@ -243,7 +244,7 @@ namespace ProfilPilot
 
             // ---------- Ablauf ----------
             _run = new RunView(k);
-            _cancel = Button(L.T("Abbrechen"), MenuHelper.Cancel, false);
+            _cancel = Button(L.T("Abbrechen"), '\0', false); // „Abbrechen“ ohne Symbol (ab 1.36)
             _cancel.Enabled = false;
             _cancel.Click += (s, e) =>
             {

@@ -348,6 +348,9 @@ namespace ProfilPilot
         public const char Photo = '\uE91B';
         public const char Network = '\uE968';
         public const char Cancel = '\uE711';
+        public const char Accept = '\uE73E';       // Übernehmen (Haken)
+        public const char SelectAll = '\uE8B3';    // Alle auswählen
+        public const char ClearSelection = '\uE8E6'; // Auswahl aufheben
         public const char Key = '\uE8D7';
         public const char Audio = '\uE8D6';
         public const char Video = '\uE714';

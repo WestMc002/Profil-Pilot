@@ -201,21 +201,22 @@ namespace ProfilPilot
             };
 
             int by = card.Bottom + S(16);
-            var all = new ModernButton(L.T("Alle"), '\0', false, k) { Margin = Padding.Empty };
+            var all = new ModernButton(L.T("Alle"), MenuHelper.SelectAll, false, k) { Margin = Padding.Empty };
             all.Click += (s, e) => { foreach (var c in _checks) c.Value.Checked = true; };
-            var none = new ModernButton(L.T("Keine"), '\0', false, k) { Margin = Padding.Empty };
+            var none = new ModernButton(L.T("Keine"), MenuHelper.ClearSelection, false, k) { Margin = Padding.Empty };
             none.Click += (s, e) => { foreach (var c in _checks) c.Value.Checked = false; };
-            var ok = new ModernButton(L.T("Übernehmen"), '\0', true, k) { Margin = Padding.Empty };
+            var ok = new ModernButton(L.T("Übernehmen"), MenuHelper.Accept, true, k) { Margin = Padding.Empty };
             ok.Click += (s, e) =>
             {
                 foreach (var c in _checks) c.Key.SetAttribute("migrate", c.Value.Checked ? "yes" : "no");
                 DialogResult = DialogResult.OK;
             };
             var cancel = new ModernButton(L.T("Abbrechen"), '\0', false, k) { Margin = Padding.Empty, DialogResult = DialogResult.Cancel };
+            ModernButton.SameWidth(cancel, ok);
             all.Location = new Point(pad, by);
-            none.Location = new Point(all.Right + S(8), by);
+            none.Location = new Point(all.Right + S(10), by);
             ok.Location = new Point(W - pad - ok.Width, by);
-            cancel.Location = new Point(ok.Left - S(8) - cancel.Width, by);
+            cancel.Location = new Point(ok.Left - S(10) - cancel.Width, by);
             Controls.AddRange(new Control[] { all, none, cancel, ok });
             AcceptButton = ok;
             CancelButton = cancel;
