@@ -52,7 +52,7 @@ namespace ProfilPilot
             try
             {
                 using (var d = new MsgDialog(text, MessageBoxButtons.OKCancel, icon,
-                    okIsDefault ? MessageBoxDefaultButton.Button1 : MessageBoxDefaultButton.Button2, null, new[] { okLabel, Texte.Get(TextId.Cancel) }))
+                    okIsDefault ? MessageBoxDefaultButton.Button1 : MessageBoxDefaultButton.Button2, null, new[] { okLabel, L.T("Abbrechen") }))
                     return d.ShowDialog(OwnerFor(owner)) == DialogResult.OK;
             }
             catch (Exception)
@@ -191,11 +191,11 @@ namespace ProfilPilot
             Action<string, DialogResult> add = (t, r) => l.Add(new KeyValuePair<string, DialogResult>(t, r));
             switch (buttons)
             {
-                case MessageBoxButtons.OKCancel: add("OK", DialogResult.OK); add(Texte.Get(TextId.Cancel), DialogResult.Cancel); break;
-                case MessageBoxButtons.YesNo: add(Texte.Get(TextId.Yes), DialogResult.Yes); add(Texte.Get(TextId.No), DialogResult.No); break;
-                case MessageBoxButtons.YesNoCancel: add(Texte.Get(TextId.Yes), DialogResult.Yes); add(Texte.Get(TextId.No), DialogResult.No); add(Texte.Get(TextId.Cancel), DialogResult.Cancel); break;
-                case MessageBoxButtons.RetryCancel: add(Texte.Get(TextId.Retry), DialogResult.Retry); add(Texte.Get(TextId.Cancel), DialogResult.Cancel); break;
-                case MessageBoxButtons.AbortRetryIgnore: add(Texte.Get(TextId.Cancel), DialogResult.Abort); add(Texte.Get(TextId.Retry), DialogResult.Retry); add(Texte.Get(TextId.Ignore), DialogResult.Ignore); break;
+                case MessageBoxButtons.OKCancel: add("OK", DialogResult.OK); add(L.T("Abbrechen"), DialogResult.Cancel); break;
+                case MessageBoxButtons.YesNo: add(L.T("Ja"), DialogResult.Yes); add(L.T("Nein"), DialogResult.No); break;
+                case MessageBoxButtons.YesNoCancel: add(L.T("Ja"), DialogResult.Yes); add(L.T("Nein"), DialogResult.No); add(L.T("Abbrechen"), DialogResult.Cancel); break;
+                case MessageBoxButtons.RetryCancel: add(L.T("Wiederholen"), DialogResult.Retry); add(L.T("Abbrechen"), DialogResult.Cancel); break;
+                case MessageBoxButtons.AbortRetryIgnore: add(L.T("Abbrechen"), DialogResult.Abort); add(L.T("Wiederholen"), DialogResult.Retry); add(L.T("Ignorieren"), DialogResult.Ignore); break;
                 default: add("OK", DialogResult.OK); break;
             }
             return l;

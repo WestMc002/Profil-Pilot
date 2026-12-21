@@ -32,7 +32,7 @@ namespace ProfilPilot
 
         public string Display
         {
-            get { return (Account.Length > 0 ? Account : Sid) + "  (" + Path + ")" + (Loaded ? Texte.Get(TextId.SignedIn) : ""); }
+            get { return (Account.Length > 0 ? Account : Sid) + "  (" + Path + ")" + (Loaded ? L.T(" – angemeldet") : ""); }
         }
     }
 
@@ -139,7 +139,7 @@ namespace ProfilPilot
         /// </summary>
         public static void WriteNew(string path, byte[] data)
         {
-            if (Paths.IsLink(path)) throw new MsgException(Texte.Both(TextId.IsLink, path));
+            if (Paths.IsLink(path)) throw new MsgException(Msg.Both("„{0}“ ist eine Verknüpfung.", path));
             string tmp = path + "." + Guid.NewGuid().ToString("N") + ".neu";
             try
             {
@@ -162,7 +162,7 @@ namespace ProfilPilot
         /// </summary>
         public static void CreateExclusive(string path, byte[] data)
         {
-            if (File.Exists(path) || Directory.Exists(path)) throw new MsgException(Texte.Both(TextId.FileAppeared, path));
+            if (File.Exists(path) || Directory.Exists(path)) throw new MsgException(Msg.Both("{0} ist inzwischen vorhanden – nichts überschrieben, Vorgang abgebrochen.", path));
             string tmp = path + "." + Guid.NewGuid().ToString("N") + ".neu";
             try
             {
@@ -174,7 +174,7 @@ namespace ProfilPilot
                 try { File.Move(tmp, path); }
                 catch (IOException)
                 {
-                    if (File.Exists(path) || Directory.Exists(path)) throw new MsgException(Texte.Both(TextId.FileAppeared, path));
+                    if (File.Exists(path) || Directory.Exists(path)) throw new MsgException(Msg.Both("{0} ist inzwischen vorhanden – nichts überschrieben, Vorgang abgebrochen.", path));
                     throw;
                 }
                 tmp = null;
@@ -278,34 +278,34 @@ namespace ProfilPilot
         public static void CopyToLocal(Job job)
         {
             string src = AdkPath, dst = LocalPath, tmp = dst + ".neu", old = dst + ".alt";
-            if (!AdkInstalled) throw new MsgException(Texte.Both(TextId.NoAdkInstalled));
+            if (!AdkInstalled) throw new MsgException(Msg.Both("Auf diesem PC ist kein Windows ADK mit USMT installiert."));
             if (!Paths.SafeToTouch(Application.StartupPath))
-                throw new MsgException(Texte.Both(TextId.AppFolderNotLocal));
+                throw new MsgException(Msg.Both("Der Ordner von Profil Pilot liegt im Netzwerk oder hinter einer Verknüpfung."));
             foreach (string d in new[] { tmp, old })
                 if (Directory.Exists(d))
                 {
-                    if (Paths.IsReparse(d)) throw new MsgException(Texte.Both(TextId.IsLinkPlain, d));
+                    if (Paths.IsReparse(d)) throw new MsgException(Msg.Both("{0} ist eine Verknüpfung.", d));
                     Directory.Delete(d, true);
                 }
-            if (Directory.Exists(dst) && Paths.IsReparse(dst)) throw new MsgException(Texte.Both(TextId.IsLinkPlain, dst));
+            if (Directory.Exists(dst) && Paths.IsReparse(dst)) throw new MsgException(Msg.Both("{0} ist eine Verknüpfung.", dst));
             long bytes;
             int files, cloud;
             Copier.Measure(src, null, job.Token, out bytes, out files, out cloud);
             job.SetTotal(bytes, files);
-            job.Phase = Texte.Get(TextId.PhaseCopy);
-            job.Log(Texte.Both(TextId.LogFrom, src));
-            job.Log(Texte.Both(TextId.LogTo, dst));
+            job.Phase = L.T("Kopieren");
+            job.Log(Msg.Both("Von {0}", src));
+            job.Log(Msg.Both("Nach {0}", dst));
             var r = new CopyResult();
             new Copier(job) { OnlyNewer = false }.CopyTree(src, tmp, null, r);
             if (r.Failed > 0)
             {
                 try { Directory.Delete(tmp, true); } catch { }
-                throw new MsgException(Texte.Both(TextId.FilesNotCopied, r.Failed));
+                throw new MsgException(Msg.Both("{0} Dateien konnten nicht kopiert werden.", r.Failed));
             }
             if (Directory.Exists(dst)) Directory.Move(dst, old);
             Directory.Move(tmp, dst);
-            if (Directory.Exists(old)) { try { Directory.Delete(old, true); } catch { job.Warn(Texte.Both(TextId.OldFolderNotDeleted, old)); } }
-            job.Log(Texte.Both(TextId.UsmtCopied, r.Copied, Paths.Size(r.Bytes), Version(dst)));
+            if (Directory.Exists(old)) { try { Directory.Delete(old, true); } catch { job.Warn(Msg.Both("Alter Ordner nicht gelöscht: {0}", old)); } }
+            job.Log(Msg.Both("{0} Dateien ({1}) kopiert, USMT {2}.", r.Copied, Paths.Size(r.Bytes), Version(dst)));
         }
 
         /// <summary>
@@ -316,8 +316,8 @@ namespace ProfilPilot
         {
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; // TLS 1.2
             string file = System.IO.Path.Combine(work, "adksetup.exe");
-            job.Phase = Texte.Get(TextId.PhaseDownload);
-            job.Log(Texte.Both(TextId.LoadingAdkSetup, AdkSetupUrl));
+            job.Phase = L.T("Herunterladen");
+            job.Log(Msg.Both("Lade den Installer des Windows ADK von Microsoft: {0}", AdkSetupUrl));
             var req = (HttpWebRequest)WebRequest.Create(AdkSetupUrl);
             req.UserAgent = "Profil Pilot/" + AppInfo.Version;
             req.AllowAutoRedirect = true;
@@ -329,9 +329,9 @@ namespace ProfilPilot
                 var uri = resp.ResponseUri;
                 string host = uri.Host.ToLowerInvariant();
                 if (uri.Scheme != Uri.UriSchemeHttps || !(host == "microsoft.com" || host.EndsWith(".microsoft.com", StringComparison.Ordinal)))
-                    throw new MsgException(Texte.Both(TextId.RedirectedForeign, uri.Host));
-                if (resp.ContentLength > MaxSetupBytes) throw new MsgException(Texte.Both(TextId.DownloadTooLarge));
-                job.Log(Texte.Both(TextId.LogFrom, uri.GetLeftPart(UriPartial.Path)));
+                    throw new MsgException(Msg.Both("Der Download wurde auf einen fremden Server umgeleitet: {0}", uri.Host));
+                if (resp.ContentLength > MaxSetupBytes) throw new MsgException(Msg.Both("Der Download ist ungewöhnlich groß."));
+                job.Log(Msg.Both("Von {0}", uri.GetLeftPart(UriPartial.Path)));
                 if (resp.ContentLength > 0) job.SetTotal(resp.ContentLength, 1);
                 using (var input = resp.GetResponseStream())
                 using (var output = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -343,7 +343,7 @@ namespace ProfilPilot
                     {
                         job.Token.ThrowIfCancellationRequested();
                         total += n;
-                        if (total > MaxSetupBytes) throw new MsgException(Texte.Both(TextId.DownloadTooLarge));
+                        if (total > MaxSetupBytes) throw new MsgException(Msg.Both("Der Download ist ungewöhnlich groß."));
                         output.Write(buf, 0, n);
                         job.AddBytes(n);
                     }
@@ -352,8 +352,8 @@ namespace ProfilPilot
             }
             job.AddFiles(1);
             Msg why;
-            if (!Signature.IsMicrosoft(file, out why)) throw new MsgException(Texte.Both(TextId.InstallerNotSigned, why));
-            job.Log(Texte.Both(TextId.InstallerChecked, FileVersionInfo.GetVersionInfo(file).ProductVersion));
+            if (!Signature.IsMicrosoft(file, out why)) throw new MsgException(Msg.Both("Der Installer ist nicht gültig von Microsoft signiert ({0}).", why));
+            job.Log(Msg.Both("Installer geprüft: von Microsoft signiert, Version {0}.", FileVersionInfo.GetVersionInfo(file).ProductVersion));
             return file;
         }
 
@@ -378,25 +378,25 @@ namespace ProfilPilot
                 if (!Directory.Exists(root)) Protect.CreateDir(root, false);
                 if (!Protect.IsProtected(root))
                 {
-                    job.Warn(Texte.Both(TextId.LogRootNotProtected, root));
+                    job.Warn(Msg.Both("„{0}“ ist nicht geschützt (von jemand anderem angelegt?) – USMT-Protokolle werden nicht aufbewahrt.", root));
                     return null;
                 }
                 Protect.Restrict(root); // frühere Fassungen gaben „Benutzer“ Leserechte
                 if (Protect.OthersCanRead(root))
                 {
-                    job.Warn(Texte.Both(TextId.LogRootOthers, root));
+                    job.Warn(Msg.Both("„{0}“ enthält noch Rechte für andere Konten – USMT-Protokolle werden nicht aufbewahrt.", root));
                     return null;
                 }
                 string dir = System.IO.Path.Combine(root, DateTime.Now.ToString("yyyy-MM-dd HHmmss", CultureInfo.InvariantCulture) + " " + title);
                 Protect.CreateDir(dir, false);
                 foreach (var f in logs) f.CopyTo(System.IO.Path.Combine(dir, f.Name), false);
-                job.Log(Texte.Both(TextId.UsmtLogsAt, dir));
+                job.Log(Msg.Both("USMT-Protokolle: {0}", dir));
                 ErrorReport(dir, job);
                 return dir;
             }
             catch (Exception ex)
             {
-                job.Warn(Texte.Both(TextId.UsmtLogsNotKept, Texte.Of(ex)));
+                job.Warn(Msg.Both("USMT-Protokolle konnten nicht aufbewahrt werden: {0}", Msg.Of(ex)));
                 return null;
             }
         }
@@ -437,7 +437,7 @@ namespace ProfilPilot
             xml.Append("          </objectSet>\r\n        </unconditionalExclude>\r\n      </rules>\r\n    </role>\r\n  </component>\r\n</migration>\r\n");
             string file = System.IO.Path.Combine(work, "ProfilPilot-Laufwerke.xml");
             WriteNew(file, new UTF8Encoding(false).GetBytes(xml.ToString()));
-            job.Log(Texte.Both(TextId.DrivesExcluded, string.Join(", ", drives)));
+            job.Log(Msg.Both("Andere Laufwerke ausgeschlossen: {0}.", string.Join(", ", drives)));
             return file;
         }
 
@@ -546,10 +546,10 @@ namespace ProfilPilot
                             .Select(x =>
                             {
                                 Msg meaning = Meaning(x.Code);
-                                return new Msg(x.Count + " × " + (x.Code.Length == 0 ? Texte.German(TextId.Other) : x.Code) + meaning.De,
-                                               x.Count + " × " + (x.Code.Length == 0 ? Texte.Get(TextId.Other) : x.Code) + meaning.Ui);
+                                return new Msg(x.Count + " × " + (x.Code.Length == 0 ? "sonstige" : x.Code) + meaning.De,
+                                               x.Count + " × " + (x.Code.Length == 0 ? L.T("sonstige") : x.Code) + meaning.Ui);
                             });
-                        job.Log(Texte.Both(TextId.ErrorReportLine, name, errors, Texte.Join("; ", codes), ReportFile));
+                        job.Log(Msg.Both("Fehlerbericht {0}: {1} Fehler – {2}. Einzelheiten in {3} (Schaltfläche „USMT-Protokolle“).", name, errors, Msg.Join("; ", codes), ReportFile));
                     }
                 }
                 if (!any) return;
@@ -564,7 +564,7 @@ namespace ProfilPilot
             }
             catch (Exception ex)
             {
-                job.Warn(Texte.Both(TextId.ErrorReportFailed, Texte.Of(ex)));
+                job.Warn(Msg.Both("Fehlerbericht konnte nicht erstellt werden: {0}", Msg.Of(ex)));
             }
         }
 
@@ -575,12 +575,12 @@ namespace ProfilPilot
             if (at < 0) return Msg.Raw("");
             switch (category.Substring(at + 15))
             {
-                case "2": case "3": return Texte.Both(TextId.MeaningNotFound);
-                case "5": return Texte.Both(TextId.MeaningAccess);
-                case "32": case "33": return Texte.Both(TextId.MeaningInUse);
-                case "112": return Texte.Both(TextId.MeaningDiskFull);
-                case "362": case "388": case "395": case "396": case "397": case "398": case "399": case "400": return Texte.Both(TextId.MeaningCloud);
-                case "1920": return Texte.Both(TextId.MeaningNoAccess);
+                case "2": case "3": return Msg.Both(" (nicht gefunden)");
+                case "5": return Msg.Both(" (Zugriff verweigert)");
+                case "32": case "33": return Msg.Both(" (Datei in Benutzung)");
+                case "112": return Msg.Both(" (Datenträger voll)");
+                case "362": case "388": case "395": case "396": case "397": case "398": case "399": case "400": return Msg.Both(" (Clouddatei, z. B. OneDrive)");
+                case "1920": return Msg.Both(" (Datei nicht zugänglich)");
             }
             return Msg.Raw("");
         }
@@ -588,12 +588,12 @@ namespace ProfilPilot
         /// <summary>Neuer, nur für Administratoren beschreibbarer Arbeitsordner unter %ProgramData%.</summary>
         public static string NewWorkFolder(Job job)
         {
-            if (!IsElevated) throw new MsgException(Texte.Both(TextId.NeedsAdmin));
+            if (!IsElevated) throw new MsgException(Msg.Both("Dafür braucht Profil Pilot Administratorrechte."));
             CleanOldWorkFolders(job);
             string root = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
             string work = System.IO.Path.Combine(root, WorkPrefix + Guid.NewGuid().ToString("N"));
             Protect.CreateDir(work, false);
-            if (!Protect.IsProtected(work)) throw new MsgException(Texte.Both(TextId.WorkNotProtected));
+            if (!Protect.IsProtected(work)) throw new MsgException(Msg.Both("Der Arbeitsordner ist nicht geschützt."));
             return work;
         }
 
@@ -714,11 +714,11 @@ namespace ProfilPilot
         /// </summary>
         public static string PrepareTools(string source, Job job, bool rules = true)
         {
-            if (!IsElevated) throw new MsgException(Texte.Both(TextId.UsmtNeedsAdmin));
+            if (!IsElevated) throw new MsgException(Msg.Both("USMT braucht Administratorrechte."));
             Msg problem;
             using (var hold = Paths.LockDir(source, null, out problem))
             {
-                if (hold == null) throw new MsgException(Texte.Both(TextId.UsmtFolderProblem, problem));
+                if (hold == null) throw new MsgException(Msg.Both("USMT-Ordner: {0}", problem));
                 return PrepareLocked(hold.Path, job, rules);
             }
         }
@@ -728,7 +728,7 @@ namespace ProfilPilot
             // vor dem Kopieren prüfen: einem geschützten, gesperrten Ordner kann während des Kopierens niemand etwas unterschieben
             bool sourceProtected = Protect.SourceProtected(source, job.Token);
             string work = NewWorkFolder(job);
-            job.Log(Texte.Both(TextId.UsmtProvided, source));
+            job.Log(Msg.Both("USMT wird bereitgestellt: {0}", source));
             long total = 0;
             int count = 0;
             var stack = new Stack<KeyValuePair<string, string>>();
@@ -749,12 +749,12 @@ namespace ProfilPilot
                     }
                     var fi = (FileInfo)e;
                     total += fi.Length;
-                    if (++count > 3000 || total > MaxToolBytes) throw new MsgException(Texte.Both(TextId.UsmtFolderTooLarge));
+                    if (++count > 3000 || total > MaxToolBytes) throw new MsgException(Msg.Both("Der USMT-Ordner ist ungewöhnlich groß."));
                     File.Copy(fi.FullName, d, false);
                 }
             }
             foreach (string f in new[] { "scanstate.exe", "loadstate.exe", "usmtutils.exe", "MigApp.xml", "MigDocs.xml" })
-                if (!File.Exists(System.IO.Path.Combine(work, f))) throw new MsgException(Texte.Both(TextId.UsmtFileMissing, f));
+                if (!File.Exists(System.IO.Path.Combine(work, f))) throw new MsgException(Msg.Both("Im USMT-Ordner fehlt {0}.", f));
             if (rules)
             {
                 Msg tooNew = BuildProblem(work);
@@ -779,16 +779,16 @@ namespace ProfilPilot
                     else
                     {
                         RemoveWork(work);
-                        throw new MsgException(Texte.Both(TextId.UsmtFileUnsigned, f.Substring(work.Length + 1), why));
+                        throw new MsgException(Msg.Both("USMT-Datei nicht von Microsoft signiert: {0} ({1}). Die Fassung ist Profil Pilot nicht bekannt, und der USMT-Ordner kann auch von normalen Benutzern geändert werden. Bitte USMT über „USMT von Microsoft installieren“ auf diesem PC verwenden oder den USMT-Ordner in einen geschützten Ordner legen (z. B. unter „Programme“).", f.Substring(work.Length + 1), why));
                     }
                 }
                 checkedFiles++;
             }
             var extra = new List<Msg>();
-            if (knownFiles > 0) extra.Add(Texte.Both(TextId.UsmtKnownHash, knownFiles));
-            if (protectedFiles > 0) extra.Add(Texte.Both(TextId.UsmtFromProtected, protectedFiles));
-            job.Log(extra.Count == 0 ? Texte.Both(TextId.UsmtCheckedAllSigned, Version(work), checkedFiles)
-                                     : Texte.Both(TextId.UsmtCheckedSigned, Version(work), checkedFiles, Texte.Join("", extra)));
+            if (knownFiles > 0) extra.Add(Msg.Both(", {0} ohne Signatur mit bekannter Prüfsumme einer Microsoft-Fassung", knownFiles));
+            if (protectedFiles > 0) extra.Add(Msg.Both(", {0} ohne Signatur aus einem geschützten Ordner", protectedFiles));
+            job.Log(extra.Count == 0 ? Msg.Both("USMT {0}: {1} Programmdateien geprüft, alle von Microsoft signiert.", Version(work), checkedFiles)
+                                     : Msg.Both("USMT {0}: {1} Programmdateien geprüft – von Microsoft signiert{2}.", Version(work), checkedFiles, Msg.Join("", extra)));
             if (rules)
             {
                 foreach (string name in new[] { "MigApp.xml", "MigDocs.xml" })
@@ -798,10 +798,10 @@ namespace ProfilPilot
                     if (!sourceProtected && Array.IndexOf(KnownRules, hash) < 0)
                     {
                         RemoveWork(work);
-                        throw new MsgException(Texte.Both(TextId.UsmtRuleUnknown, name));
+                        throw new MsgException(Msg.Both("Die Regeldatei {0} ist Profil Pilot nicht als Microsoft-Fassung bekannt, und der USMT-Ordner kann auch von normalen Benutzern geändert werden. Bitte USMT über „USMT von Microsoft installieren“ auf diesem PC verwenden oder den USMT-Ordner in einen geschützten Ordner legen (z. B. unter „Programme“).", name));
                     }
                 }
-                job.Log(sourceProtected ? Texte.Both(TextId.RulesProtected) : Texte.Both(TextId.RulesKnown));
+                job.Log(sourceProtected ? Msg.Both("Regeldateien aus einem geschützten Ordner.") : Msg.Both("Regeldateien entsprechen einer bekannten Microsoft-Fassung."));
             }
             return work;
         }
@@ -1020,7 +1020,7 @@ namespace ProfilPilot
                     if (MayStillRun(d.FullName, out why))
                     {
                         ErrorLog.Add("USMT", "Arbeitsordner bleibt stehen, Ende nicht nachgewiesen (" + why + "): " + d.FullName);
-                        if (job != null) job.Warn(Texte.Both(TextId.WorkFolderKept, d.FullName, why));
+                        if (job != null) job.Warn(Msg.Both("Arbeitsordner {0} bleibt stehen: Das Ende des USMT-Programms daraus ist nicht nachgewiesen ({1}). Er wird bei einem späteren Lauf erneut geprüft und gelöscht, sobald das Ende feststeht.", d.FullName, why));
                         continue;
                     }
                     RemoveWork(d.FullName);
@@ -1066,7 +1066,7 @@ namespace ProfilPilot
                     // Start fehlgeschlagen: Kennzeichen nur entfernen, wenn sicher kein Prozess entstanden ist
                     if (!HasProcessId(p)) RemoveRunMarker(work);
                     else if (EndAfterFailure(p, exe, job)) RemoveRunMarker(work);
-                    else { job.Error(Texte.Both(TextId.ProcessNotEnded, exe)); throw new UsmtStillRunningException(exe); }
+                    else { job.Error(Msg.Both("{0} hat sich nach dem Abbruch nicht nachweislich beendet.", exe)); throw new UsmtStillRunningException(exe); }
                     throw;
                 }
                 bool handled = false; // Ende schon bestätigt oder als „läuft noch“ gemeldet
@@ -1080,7 +1080,7 @@ namespace ProfilPilot
                         ReadProgress(progressFile, job);
                         if (job.Token.IsCancellationRequested)
                         {
-                            job.Log(Texte.Both(TextId.Terminating, exe));
+                            job.Log(Msg.Both("{0} wird beendet …", exe));
                             // Ende bestätigen: Erst dann darf der Aufrufer den Speicher aufräumen
                             bool ended = EndAfterFailure(p, exe, job);
                             outPump.Join(2000);
@@ -1089,7 +1089,7 @@ namespace ProfilPilot
                             if (!ended)
                             {
                                 // Kennzeichen bleibt: Arbeitsordner wird erst nach dem Ende dieses Prozesses aufgeräumt
-                                job.Error(Texte.Both(TextId.ProcessNotEnded, exe));
+                                job.Error(Msg.Both("{0} hat sich nach dem Abbruch nicht nachweislich beendet.", exe));
                                 throw new UsmtStillRunningException(exe);
                             }
                             RemoveRunMarker(work);
@@ -1112,7 +1112,7 @@ namespace ProfilPilot
                     // UsmtStillRunningException, damit Arbeitsordner und Sicherungsspeicher erhalten bleiben.
                     if (!EndAfterFailure(p, exe, job))
                     {
-                        job.Error(Texte.Both(TextId.ProcessNotEnded, exe));
+                        job.Error(Msg.Both("{0} hat sich nach dem Abbruch nicht nachweislich beendet.", exe));
                         throw new UsmtStillRunningException(exe);
                     }
                     RemoveRunMarker(work);
@@ -1136,7 +1136,7 @@ namespace ProfilPilot
             try { if (p.HasExited) return true; }
             catch { }
             try { p.Kill(); }
-            catch (Exception ex) { job.Warn(Texte.Both(TextId.KillFailed, exe, Texte.Of(ex))); }
+            catch (Exception ex) { job.Warn(Msg.Both("{0} ließ sich nicht beenden: {1}", exe, Msg.Of(ex))); }
             try { return p.WaitForExit(15000); }
             catch { return false; }
         }
@@ -1245,13 +1245,13 @@ namespace ProfilPilot
         {
             switch (v.ToLowerInvariant())
             {
-                case "initializing": return Texte.Get(TextId.Preparing);
-                case "scanning": return Texte.Get(TextId.PhaseScanning);
-                case "collecting": return Texte.Get(TextId.PhaseCollecting);
-                case "saving": return Texte.Get(TextId.PhaseSaving);
-                case "estimating": return Texte.Get(TextId.PhaseEstimating);
-                case "applying": return Texte.Get(TextId.PhaseApplying);
-                case "done": return Texte.Get(TextId.PhaseDone);
+                case "initializing": return L.T("Wird vorbereitet …");
+                case "scanning": return L.T("Durchsuchen");
+                case "collecting": return L.T("Sammeln");
+                case "saving": return L.T("Speichern", "USMT-Phase");
+                case "estimating": return L.T("Größe ermitteln");
+                case "applying": return L.T("Übernehmen", "USMT-Phase");
+                case "done": return L.T("Fertig");
             }
             return Job.Clean(v).Length > 40 ? "" : Job.Clean(v);
         }
@@ -1267,20 +1267,20 @@ namespace ProfilPilot
         {
             switch (code)
             {
-                case 0: return Texte.Both(TextId.ExitOk);
-                case 3010: return Texte.Both(TextId.ExitOkRestart);
-                case ErrorsSkipped: return Texte.Both(TextId.ExitSkipped);
-                case 2: return Texte.Both(TextId.ExitCancelled);
-                case 11: return Texte.Both(TextId.ExitBadArgs);
-                case 34: return Texte.Both(TextId.ExitNoRights);
-                case 61: return Texte.Both(TextId.ExitStopped);
-                case unchecked((int)0xC0000139): return Texte.Both(TextId.ExitNoEntryPoint);
-                case unchecked((int)0xC0000135): return Texte.Both(TextId.ExitNoDll);
-                case unchecked((int)0xC000007B): return Texte.Both(TextId.ExitBadImage);
-                case unchecked((int)0xC0000005): return Texte.Both(TextId.ExitCrashed);
+                case 0: return Msg.Both("erfolgreich");
+                case 3010: return Msg.Both("erfolgreich, Neustart nötig");
+                case ErrorsSkipped: return Msg.Both("abgeschlossen, einzelne Fehler übersprungen (/c)");
+                case 2: return Msg.Both("abgebrochen");
+                case 11: return Msg.Both("ungültige Angaben auf der Befehlszeile");
+                case 34: return Msg.Both("keine ausreichenden Rechte");
+                case 61: return Msg.Both("wegen eines Fehlers angehalten");
+                case unchecked((int)0xC0000139): return Msg.Both("eine benötigte Windows-Funktion fehlt (0xC0000139)");
+                case unchecked((int)0xC0000135): return Msg.Both("eine benötigte DLL fehlt (0xC0000135)");
+                case unchecked((int)0xC000007B): return Msg.Both("Programmdatei passt nicht zu diesem Windows (0xC000007B)");
+                case unchecked((int)0xC0000005): return Msg.Both("abgestürzt (0xC0000005)");
             }
-            if (code < 0) return Texte.Both(TextId.ExitCancelledHex, code.ToString("X8"));
-            return Texte.Both(TextId.ExitCode, code);
+            if (code < 0) return Msg.Both("abgebrochen, Fehler 0x{0}", code.ToString("X8"));
+            return Msg.Both("Rückgabewert {0}", code);
         }
 
         /// <summary>Hinweis zu Startfehlern von Windows (NTSTATUS), sonst leer. Beginnt mit einem Leerzeichen.</summary>
@@ -1289,10 +1289,10 @@ namespace ProfilPilot
             switch (code)
             {
                 case unchecked((int)0xC0000139):
-                    return Texte.Both(TextId.HintNewerBuild);
+                    return Msg.Both(" Meist ist die USMT-Fassung für eine neuere Windows-Version gebaut als die auf diesem PC. Bitte das Windows ADK verwenden, das zu Windows auf diesem PC passt („USMT von Microsoft installieren“).");
                 case unchecked((int)0xC0000135):
                 case unchecked((int)0xC000007B):
-                    return Texte.Both(TextId.HintBrokenFolder);
+                    return Msg.Both(" Der USMT-Ordner ist unvollständig oder enthält Dateien einer anderen Architektur bzw. Fassung. Bitte USMT neu bereitstellen („USMT von Microsoft installieren“) und den Ordner für die Architektur dieses PCs verwenden.");
             }
             return Msg.Raw("");
         }
@@ -1329,7 +1329,7 @@ namespace ProfilPilot
             catch { return null; }
             int windows = WindowsBuild();
             if (usmt <= LastDownlevelUsmtBuild || windows <= 0 || usmt <= windows) return null;
-            return Texte.Both(TextId.BuildProblem, Version(dir), usmt, windows);
+            return Msg.Both("USMT {0} ist für eine neuere Windows-Version gebaut (Build {1}) als Windows auf diesem PC (Build {2}) und läuft hier nicht. Bitte das Windows ADK verwenden, das zu Windows auf diesem PC passt: „USMT von Microsoft installieren“ lädt die passende Fassung; ein anderes installiertes ADK vorher deinstallieren.", Version(dir), usmt, windows);
         }
     }
 
@@ -1348,7 +1348,7 @@ namespace ProfilPilot
 
         public static void CreateDir(string path, bool usersRead)
         {
-            if (Directory.Exists(path)) throw new MsgException(Texte.Both(TextId.FolderExists, path));
+            if (Directory.Exists(path)) throw new MsgException(Msg.Both("Der Ordner gibt es schon: {0}", path));
             var admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
             var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
             var ds = new DirectorySecurity();
@@ -1454,7 +1454,7 @@ namespace ProfilPilot
         /// </summary>
         public static Msg TreeProblem(string root, bool hardlinkPayload, System.Threading.CancellationToken token)
         {
-            if (!IsProtected(root)) return Texte.Both(TextId.NotProtected, root);
+            if (!IsProtected(root)) return Msg.Both("„{0}“ ist nicht geschützt.", root);
             var stack = new Stack<string>();
             stack.Push(root);
             int count = 0;
@@ -1464,17 +1464,17 @@ namespace ProfilPilot
                 string dir = stack.Pop();
                 foreach (var e in new DirectoryInfo(LongPath.L(dir)).EnumerateFileSystemInfos())
                 {
-                    if (++count > 2000000) return Texte.Both(TextId.TooManyEntries);
+                    if (++count > 2000000) return Msg.Both("Der Ordner enthält ungewöhnlich viele Einträge.");
                     string full = System.IO.Path.Combine(dir, e.Name);
-                    if ((e.Attributes & FileAttributes.ReparsePoint) != 0) return Texte.Both(TextId.IsLink, full);
+                    if ((e.Attributes & FileAttributes.ReparsePoint) != 0) return Msg.Both("„{0}“ ist eine Verknüpfung.", full);
                     if ((e.Attributes & FileAttributes.Directory) != 0)
                     {
-                        if (!IsProtected(LongPath.L(full))) return Texte.Both(TextId.NotProtected, full);
+                        if (!IsProtected(LongPath.L(full))) return Msg.Both("„{0}“ ist nicht geschützt.", full);
                         stack.Push(full);
                         continue;
                     }
                     if (hardlinkPayload && InPayload(root, full) && LinkCount(full) > 1) continue;
-                    if (!IsProtectedFile(LongPath.L(full))) return Texte.Both(TextId.NotProtected, full);
+                    if (!IsProtectedFile(LongPath.L(full))) return Msg.Both("„{0}“ ist nicht geschützt.", full);
                 }
             }
             return null;
@@ -1535,22 +1535,22 @@ namespace ProfilPilot
                         if (owner == null || !Trusted.Contains(owner.Value) || ForeignRight(acl, ReplaceSelfMask))
                         {
                             ownFolder = string.Equals(d.TrimEnd('\\'), full, StringComparison.OrdinalIgnoreCase);
-                            return owner == null || !Trusted.Contains(owner.Value) ? Texte.Both(TextId.UserCanReplace, d, Name(owner)) : Texte.Both(TextId.UserCanReplacePlain, d);
+                            return owner == null || !Trusted.Contains(owner.Value) ? Msg.Both("„{0}“ kann auch ein normaler Benutzer umbenennen oder ersetzen (Besitzer ist {1}).", d, Name(owner)) : Msg.Both("„{0}“ kann auch ein normaler Benutzer umbenennen oder ersetzen.", d);
                         }
                     }
                     string parent = System.IO.Path.GetDirectoryName(d);
                     if (parent != null && ForeignRight(Directory.GetAccessControl(parent), ReplaceChildMask))
-                        return Texte.Both(TextId.UserCanRenameIn, parent);
+                        return Msg.Both("In „{0}“ kann auch ein normaler Benutzer Ordner umbenennen oder löschen.", parent);
                 }
                 return null;
             }
-            catch (Exception ex) { return Texte.Both(TextId.RightsNotCheckable, Texte.Of(ex)); }
+            catch (Exception ex) { return Msg.Both("Rechte des Speicherorts nicht prüfbar: {0}", Msg.Of(ex)); }
         }
 
         /// <summary>Kontoname zu einer SID für Meldungen (sonst die SID selbst).</summary>
         private static string Name(SecurityIdentifier sid)
         {
-            if (sid == null) return Texte.Get(TextId.Unknown);
+            if (sid == null) return L.T("unbekannt");
             try { return sid.Translate(typeof(NTAccount)).Value; }
             catch { return sid.Value; }
         }
@@ -1562,7 +1562,7 @@ namespace ProfilPilot
         /// </summary>
         public static void Repair(string dir)
         {
-            if (Paths.IsReparse(dir)) throw new MsgException(Texte.Both(TextId.IsLink, dir));
+            if (Paths.IsReparse(dir)) throw new MsgException(Msg.Both("„{0}“ ist eine Verknüpfung.", dir));
             var items = new List<FileSystemInfo>();
             var open = new Stack<string>();
             open.Push(dir);
@@ -1570,7 +1570,7 @@ namespace ProfilPilot
             {
                 foreach (var e in new DirectoryInfo(open.Pop()).EnumerateFileSystemInfos())
                 {
-                    if ((e.Attributes & FileAttributes.ReparsePoint) != 0) throw new MsgException(Texte.Both(TextId.IsLinkNothingChanged, e.FullName));
+                    if ((e.Attributes & FileAttributes.ReparsePoint) != 0) throw new MsgException(Msg.Both("„{0}“ ist eine Verknüpfung – nichts geändert.", e.FullName));
                     items.Add(e);
                     if ((e.Attributes & FileAttributes.Directory) != 0) open.Push(e.FullName);
                 }
@@ -1788,7 +1788,7 @@ namespace ProfilPilot
             if (!unsigned) return false;
             Msg catWhy;
             if (Catalog(path, out catWhy)) return true;
-            why = Texte.Both(TextId.SigNoOwn, catWhy);
+            why = Msg.Both("keine eigene Signatur; {0}", catWhy);
             return false;
         }
 
@@ -1810,7 +1810,7 @@ namespace ProfilPilot
             }
             catch (Exception ex)
             {
-                why = Texte.Of(ex);
+                why = Msg.Of(ex);
                 return false;
             }
             finally
@@ -1823,7 +1823,7 @@ namespace ProfilPilot
         /// <summary>Datei im Katalogspeicher suchen (SHA-256, dann SHA-1) und die Katalogsignatur prüfen.</summary>
         private static bool Catalog(string path, out Msg why)
         {
-            why = Texte.Both(TextId.SigNoCatalog);
+            why = Msg.Both("auch nicht über einen Katalog von Windows signiert");
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 foreach (string algorithm in new[] { "SHA256", "SHA1" })
@@ -1912,7 +1912,7 @@ namespace ProfilPilot
                         int result;
                         Msg catWhy;
                         if (Verify(2, pUnion, out result, out catWhy)) return true;    // WTD_CHOICE_CATALOG
-                        why = Texte.Both(TextId.SigCatalog, System.IO.Path.GetFileName(ci.wszCatalogFile), catWhy);
+                        why = Msg.Both("Katalog {0}: {1}", System.IO.Path.GetFileName(ci.wszCatalogFile), catWhy);
                     }
                     finally
                     {
@@ -1956,25 +1956,25 @@ namespace ProfilPilot
                 Marshal.StructureToPtr(data, pData, false);
                 result = WinVerifyTrust(new IntPtr(-1), GenericVerifyV2, pData);
                 opened = true;
-                if (result != 0) { why = Texte.Both(TextId.SigInvalid, result.ToString("X8")); return false; }
+                if (result != 0) { why = Msg.Both("Signatur ungültig oder fehlt, 0x{0}", result.ToString("X8")); return false; }
                 var state = (WinTrustData)Marshal.PtrToStructure(pData, typeof(WinTrustData));
                 IntPtr provider = WTHelperProvDataFromStateData(state.hWVTStateData);
                 IntPtr signer = provider == IntPtr.Zero ? IntPtr.Zero : WTHelperGetProvSignerFromChain(provider, 0, false, 0);
                 IntPtr provCert = signer == IntPtr.Zero ? IntPtr.Zero : WTHelperGetProvCertFromChain(signer, 0);
                 IntPtr context = provCert == IntPtr.Zero ? IntPtr.Zero : Marshal.ReadIntPtr(provCert, IntPtr.Size);    // CRYPT_PROVIDER_CERT.pCert
-                if (context == IntPtr.Zero) { why = Texte.Both(TextId.SigSignerUnreadable); return false; }
+                if (context == IntPtr.Zero) { why = Msg.Both("Signierer nicht lesbar"); return false; }
                 using (var cert = new X509Certificate2(context))
                 {
                     foreach (string part in cert.Subject.Split(','))
                         if (part.Trim() == "O=Microsoft Corporation") return true;
-                    why = Texte.Both(TextId.SigNotMicrosoft);
+                    why = Msg.Both("Herausgeber ist nicht Microsoft");
                     return false;
                 }
             }
             catch (Exception ex)
             {
                 result = -1;
-                why = Texte.Of(ex);
+                why = Msg.Of(ex);
                 return false;
             }
             finally

@@ -282,7 +282,8 @@ Speicherort wählen. Dann:
 
 „Umfang festlegen …“: USMT ermittelt, welche Programme und Windows-Einstellungen
 es auf diesem PC kennt (Config.xml). Einzelne Bereiche lassen sich abwählen. Die
-Auswahl liegt im Speicherort und gilt auch beim Wiederherstellen.
+Auswahl liegt im Speicherort und gilt auch beim Wiederherstellen. Das Fenster lässt
+sich größer ziehen, die Liste wächst mit.
 
 Sicherheit:
   - Vor jedem Lauf kopiert Profil Pilot USMT in einen neuen Ordner unter

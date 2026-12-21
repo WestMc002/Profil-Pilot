@@ -87,8 +87,8 @@ namespace ProfilPilot
         public void Error(Msg m)
         {
             Interlocked.Increment(ref Errors);
-            Log(Texte.Both(TextId.LogError, m));
-            lock (_lock) if (Problems.Count < 200) Problems.Add(Texte.Get(TextId.ProblemError, Clean(m.Ui)));
+            Log(Msg.Both("FEHLER {0}", m));
+            lock (_lock) if (Problems.Count < 200) Problems.Add(L.F("Fehler: {0}", Clean(m.Ui)));
         }
 
         public void Error(string line)
@@ -99,8 +99,8 @@ namespace ProfilPilot
         public void Warn(Msg m)
         {
             Interlocked.Increment(ref Warnings);
-            Log(Texte.Both(TextId.LogNote, m));
-            lock (_lock) if (Problems.Count < 200) Problems.Add(Texte.Get(TextId.ProblemNote, Clean(m.Ui)));
+            Log(Msg.Both("Hinweis: {0}", m));
+            lock (_lock) if (Problems.Count < 200) Problems.Add(L.F("Hinweis: {0}", Clean(m.Ui)));
         }
 
         public void Warn(string line)

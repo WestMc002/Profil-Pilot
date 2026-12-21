@@ -306,7 +306,7 @@ namespace ProfilPilot
                 full = Path.GetFullPath(dir);
                 if (full.Length > 3) full = full.TrimEnd('\\'); // Laufwerkswurzel bleibt „C:\“
             }
-            catch { problem = Texte.Both(TextId.NotValidPath, dir); return null; }
+            catch { problem = Msg.Both("„{0}“ ist kein gültiger Pfad.", dir); return null; }
             string open = LongPath.L(full);
             // FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | SYNCHRONIZE; Freigabe Lesen und Schreiben, nicht Löschen;
             // OPEN_EXISTING; FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT (eine Verknüpfung selbst öffnen)
@@ -314,7 +314,7 @@ namespace ProfilPilot
             if (h.IsInvalid)
             {
                 int err = Marshal.GetLastWin32Error();
-                problem = err == 32 ? Texte.Both(TextId.CannotLockInUse, full) : Texte.Both(TextId.CannotLockError, full, err);
+                problem = err == 32 ? Msg.Both("„{0}“ lässt sich nicht sperren (wird gerade verwendet).", full) : Msg.Both("„{0}“ lässt sich nicht sperren (Fehler {1}).", full, err);
                 return null;
             }
             bool ok = false;
@@ -324,30 +324,30 @@ namespace ProfilPilot
                 if (!GetFileInformationByHandleEx(h, 9, out info, (uint)Marshal.SizeOf(typeof(AttributeTagInfo))) ||
                     (info.Attributes & (uint)FileAttributes.Directory) == 0)
                 {
-                    problem = Texte.Both(TextId.NotAFolder, full);
+                    problem = Msg.Both("„{0}“ ist kein Ordner.", full);
                     return null;
                 }
                 if ((info.Attributes & (uint)FileAttributes.ReparsePoint) != 0 && (info.ReparseTag & NameSurrogate) != 0)
                 {
-                    problem = Texte.Both(TextId.IsLink, full);
+                    problem = Msg.Both("„{0}“ ist eine Verknüpfung.", full);
                     return null;
                 }
                 string final = FinalPath(h);
-                if (final == null) { problem = Texte.Both(TextId.RealPathUnknown, full); return null; }
+                if (final == null) { problem = Msg.Both("„{0}“: tatsächlicher Pfad nicht ermittelbar.", full); return null; }
                 bool match;
                 if (parent != null)
                 {
-                    if (!IsInside(full, parent.Path) || Same(full, parent.Path)) { problem = Texte.Both(TextId.NotUnder, full, parent.Path); return null; }
+                    if (!IsInside(full, parent.Path) || Same(full, parent.Path)) { problem = Msg.Both("„{0}“ liegt nicht unter „{1}“.", full, parent.Path); return null; }
                     string rel = full.Substring(parent.Path.TrimEnd('\\').Length);
                     match = string.Equals(final, parent.Final + rel, StringComparison.OrdinalIgnoreCase);
                 }
                 else if (!IsNetwork(full))
                     match = string.Equals(final, LongName(full).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
                 else match = true; // Netzwerk: Ziel des Laufwerks bzw. DFS nicht vergleichbar – Pfadteile unten einzeln prüfen
-                if (!match) { problem = Texte.Both(TextId.LeadsThroughLink, full, final); return null; }
+                if (!match) { problem = Msg.Both("„{0}“ führt über eine Verknüpfung (tatsächlich: {1}).", full, final); return null; }
                 // erst nach dem Sperren: Der Pfad kann sich jetzt nicht mehr ändern
                 string link = LinkInChain(full);
-                if (link != null) { problem = Texte.Both(TextId.IsLink, link); return null; }
+                if (link != null) { problem = Msg.Both("„{0}“ ist eine Verknüpfung.", link); return null; }
                 ok = true;
                 return new DirLock(h, full, final);
             }
@@ -361,7 +361,7 @@ namespace ProfilPilot
         public static void SetTimes(SafeFileHandle h, DateTime createdUtc, DateTime writtenUtc)
         {
             long c = createdUtc.ToFileTimeUtc(), w = writtenUtc.ToFileTimeUtc();
-            if (!SetFileTime(h, ref c, IntPtr.Zero, ref w)) throw new MsgException(Texte.Both(TextId.TimestampNotSet, Marshal.GetLastWin32Error()));
+            if (!SetFileTime(h, ref c, IntPtr.Zero, ref w)) throw new MsgException(Msg.Both("Zeitstempel nicht gesetzt (Fehler {0}).", Marshal.GetLastWin32Error()));
         }
 
         /// <summary>Gehört die geöffnete Datei wirklich zum gesperrten Ordner (keine Verknüpfung auf etwas anderes)?</summary>
@@ -398,9 +398,9 @@ namespace ProfilPilot
         }
 
         /// <summary>Anzahl mit Wort in Einzahl bzw. Mehrzahl (beide Sprachen, als string gilt die eingestellte).</summary>
-        public static Msg Count(int n, TextId one, TextId many)
+        public static Msg Count(int n, string one, string many)
         {
-            return Texte.Count(n, one, many);
+            return Msg.Count(n, one, many);
         }
     }
 

@@ -120,10 +120,10 @@ namespace ProfilPilot
             {
                 string path = Path.Combine(folder, FileName);
                 var fi = new FileInfo(LongPath.L(path));
-                if (!fi.Exists) { error = Texte.Get(TextId.NoBackupHere, FileName); return null; }
+                if (!fi.Exists) { error = L.F("In diesem Ordner liegt keine Sicherung von Profil Pilot ({0} fehlt).", FileName); return null; }
                 // ein Öffnen, Grenze beim Lesen (nicht erst die Größe prüfen und dann erneut öffnen)
                 var content = SafeIo.ReadLines(LongPath.L(path), (int)MaxSize, Encoding.UTF8);
-                if (content == null) { error = Texte.Get(TextId.FileTooLarge, FileName); return null; }
+                if (content == null) { error = L.F("{0} ist zu groß.", FileName); return null; }
                 var known = new HashSet<string>(Catalog.Create().Select(i => i.Id), StringComparer.OrdinalIgnoreCase);
                 var m = new Manifest { Format = 0 };
                 var c = CultureInfo.InvariantCulture;
@@ -168,8 +168,8 @@ namespace ProfilPilot
                     if (field == "Dateien") { int n; if (int.TryParse(v, NumberStyles.Integer, c, out n) && n >= 0) files[id] = n; }
                     else if (field == "Bytes") { long n; if (long.TryParse(v, NumberStyles.Integer, c, out n) && n >= 0) bytes[id] = n; }
                 }
-                if (m.Format < 1) { error = Texte.Get(TextId.FileNotReadable, FileName); return null; }
-                if (m.Format > CurrentFormat) { error = Texte.Get(TextId.BackupFromNewer); return null; }
+                if (m.Format < 1) { error = L.F("{0} ist nicht lesbar.", FileName); return null; }
+                if (m.Format > CurrentFormat) { error = L.T("Diese Sicherung stammt von einer neueren Version von Profil Pilot. Bitte Profil Pilot aktualisieren."); return null; }
                 // weitere Ordner nur mit gültigen Angaben übernehmen
                 foreach (string id in m.Extras.Keys.ToList())
                 {
@@ -190,7 +190,7 @@ namespace ProfilPilot
             }
             catch (Exception ex)
             {
-                error = Texte.Get(TextId.BackupUnreadable, ex.Message);
+                error = L.F("Die Sicherung konnte nicht gelesen werden: {0}", ex.Message);
                 return null;
             }
         }

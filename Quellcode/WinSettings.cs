@@ -221,7 +221,7 @@ namespace ProfilPilot
         public static Msg ErrorText(int code)
         {
             try { return Msg.Raw(new Win32Exception(code).Message + " (" + code + ")"); }
-            catch { return Texte.Both(TextId.ErrorCode, code); }
+            catch { return Msg.Both("Fehler {0}", code); }
         }
     }
 

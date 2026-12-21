@@ -42,7 +42,7 @@ namespace ProfilPilot
             // Screenshots mit Beispieldaten (hell und dunkel) für GitHub, z. B. aus der Erstellen.bat
             if (args.Length > 0 && string.Equals(args[0], "--screenshots", StringComparison.OrdinalIgnoreCase))
             {
-                Texte.Language = UiLanguage.DE; // Screenshots für GitHub immer deutsch
+                L.Set("de"); // Screenshots für GitHub immer deutsch
                 string outDir = args.Length > 1 ? args[1] : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Screenshots");
                 return Demo.RunScreenshots(outDir) ? 0 : 1;
             }
@@ -95,7 +95,7 @@ namespace ProfilPilot
 
             // Sprache früh setzen (auch für Meldungen vor dem Hauptfenster)
             var settings = Settings.Load();
-            Texte.Language = settings.Language;
+            L.Set(settings.Language);
 
             // „--usmt <SID>“: Neustart mit Administratorrechten für die Seite „Komplettes Profil (USMT)“
             string usmtSid = null;
@@ -159,7 +159,7 @@ namespace ProfilPilot
             ErrorLog.AddBlock("Unerwarteter Fehler in Version " + AppInfo.Version, ex == null ? "Unbekannter Fehler" : ex.ToString());
             try
             {
-                MessageBox.Show(Texte.Get(TextId.UnexpectedError, ex == null ? Texte.Get(TextId.Unknown) : ex.Message),
+                MessageBox.Show(L.F("Unerwarteter Fehler: {0}\r\n\r\nEinzelheiten stehen im Fehlerprotokoll.", ex == null ? L.T("unbekannt") : ex.Message),
                     Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             catch { }

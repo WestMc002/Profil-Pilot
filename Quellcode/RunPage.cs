@@ -17,7 +17,7 @@ namespace ProfilPilot
     internal sealed class RunView
     {
         private readonly float k;
-        public readonly Label Status;
+        public readonly InfoBar Status; // ab 1.35 im Stil der Info- und Statuszeilen
         public readonly ProgressLine Bar;
         public readonly Label Current;
         public readonly LogCard Log; // ab 1.30 als Karte mit schmaler Bildlaufleiste („Listen in Karten“)
@@ -27,7 +27,8 @@ namespace ProfilPilot
         public RunView(float scale)
         {
             k = scale;
-            Status = new Label { AutoSize = false, AutoEllipsis = true, UseMnemonic = false, ForeColor = Ui.Muted, BackColor = Ui.Card, TextAlign = ContentAlignment.MiddleLeft, Text = Texte.Get(TextId.NotStarted) };
+            Status = new InfoBar(k) { BackColor = Ui.Card };
+            Status.SetMessage(L.T("Noch nicht gestartet."), InfoKind.Info);
             Bar = new ProgressLine(k) { BackColor = Ui.Card };
             Current = new Label { AutoSize = false, AutoEllipsis = true, UseMnemonic = false, ForeColor = Ui.Muted, BackColor = Ui.Card, TextAlign = ContentAlignment.MiddleLeft, Font = new Font("Segoe UI", 8.75f) };
             Log = new LogCard(k, 9);
@@ -46,8 +47,8 @@ namespace ProfilPilot
 
         public int Place(int x, int y, int w)
         {
-            Status.SetBounds(x, y, w, S(24));
-            y += S(28);
+            Status.SetBounds(x, y, w, S(32));
+            y += S(38);
             Bar.SetBounds(x, y, w, Bar.Height);
             y += Bar.Height + S(6);
             Current.SetBounds(x, y, w, S(22));
@@ -62,14 +63,15 @@ namespace ProfilPilot
             Log.Text = "";
             Bar.Value = 0;
             Current.Text = "";
-            SetStatus(Texte.Get(TextId.Preparing), Ui.Text);
+            SetStatus(L.T("Wird vorbereitet …"), Ui.Text);
             _timer.Start();
         }
 
+        /// <summary>Statuszeile setzen; die Farbe bestimmt die Art (grün Erfolg, gelb Warnung, rot Fehler, sonst Hinweis).</summary>
         public void SetStatus(string text, Color color)
         {
-            Status.Text = text;
-            Status.ForeColor = color;
+            InfoKind kind = color == Ui.Green ? InfoKind.Success : color == Ui.Yellow ? InfoKind.Warning : color == Ui.Red ? InfoKind.Error : InfoKind.Info;
+            Status.SetMessage(text, kind);
         }
 
         private void Tick()
@@ -98,13 +100,13 @@ namespace ProfilPilot
             int ft = job.FilesTotal, fd = job.FilesDone;
             if (ft == 0 && total == 0)
             {
-                SetStatus(job.Phase == "Vorbereiten" ? Texte.Get(TextId.Preparing) : job.Phase, Ui.Text);
+                SetStatus(job.Phase == "Vorbereiten" ? L.T("Wird vorbereitet …") : job.Phase, Ui.Text);
                 Current.Text = job.Current;
                 return;
             }
             Bar.Value = total > 0 ? (double)done / total : ft > 0 ? (double)fd / ft : 0;
-            SetStatus(Texte.Get(TextId.ProgressStatus, job.Phase, Paths.Size(Math.Min(done, total)), Paths.Size(total),
-                Math.Min(fd, ft).ToString("N0"), Paths.Count(ft, TextId.File, TextId.Files)), Ui.Text);
+            SetStatus(L.F("{0} – {1} von {2} · {3} von {4}", job.Phase, Paths.Size(Math.Min(done, total)), Paths.Size(total),
+                Math.Min(fd, ft).ToString("N0"), Paths.Count(ft, "Datei", "Dateien")), Ui.Text);
             Current.Text = job.Current;
         }
 
@@ -218,16 +220,16 @@ namespace ProfilPilot
         protected void BuildBar(string startText, char startGlyph, string openText, char openGlyph)
         {
             OpenButton = new ModernButton(openText, openGlyph, false, k) { Visible = false, Margin = Padding.Empty };
-            CancelButton2 = new ModernButton(Texte.Get(TextId.Cancel), '\0', false, k) { Enabled = false, Margin = Padding.Empty };
+            CancelButton2 = new ModernButton(L.T("Abbrechen"), '\0', false, k) { Enabled = false, Margin = Padding.Empty };
             StartButton = new ModernButton(startText, startGlyph, true, k) { Margin = Padding.Empty };
-            ReportButton = new ModernButton(Texte.Get(TextId.OpenReport), MenuHelper.Document, false, k) { Visible = false, Margin = Padding.Empty };
+            ReportButton = new ModernButton(L.T("Bericht öffnen"), MenuHelper.Document, false, k) { Visible = false, Margin = Padding.Empty };
             ReportButton.Click += (s, e) => { if (!string.IsNullOrEmpty(LastReport) && File.Exists(LastReport)) Ui.Open(LastReport); };
             CancelButton2.Click += (s, e) =>
             {
                 if (CurrentJob == null) return;
                 CurrentJob.Cts.Cancel();
                 CancelButton2.Enabled = false;
-                Run.SetStatus(Texte.Get(TextId.Cancelling), Ui.Muted);
+                Run.SetStatus(L.T("Wird abgebrochen …"), Ui.Muted);
             };
             var bar = AddBar((x, y, w) =>
             {
@@ -261,7 +263,7 @@ namespace ProfilPilot
         {
             while (Browsers.Running(process))
             {
-                var r = MessageBox.Show(FindForm(), Texte.Get(TextId.AppIsOpen, name, why),
+                var r = MessageBox.Show(FindForm(), L.F("{0} ist geöffnet. {1}\r\n\r\nBitte {0} beenden und „Wiederholen“ wählen. „Ignorieren“ macht trotzdem weiter.", name, why),
                     Ui.AppName, MessageBoxButtons.AbortRetryIgnore, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
                 if (r == DialogResult.Ignore) return true;
                 if (r != DialogResult.Retry) return false;
@@ -270,19 +272,19 @@ namespace ProfilPilot
         }
 
         /// <summary>Ergebnistext und Farbe nach dem Lauf.</summary>
-        /// <param name="doneText">Text für „fertig“ mit {0} = Anzahl Dateien und {1} = Größe.</param>
-        protected static string Result(Job job, TextId doneText, out Color color)
+        /// <param name="doneText">Deutscher Text für „fertig“ mit {0} = Anzahl Dateien und {1} = Größe.</param>
+        protected static string Result(Job job, string doneText, out Color color)
         {
             if (job.Errors > 0)
             {
                 color = Ui.Red;
-                return Texte.Get(TextId.DoneWithErrors, Paths.Count(job.Errors, TextId.Error, TextId.Errors));
+                return L.F("Fertig mit {0} – Einzelheiten im Protokoll.", Paths.Count(job.Errors, "Fehler", "Fehlern"));
             }
-            string done = Texte.Get(doneText, Paths.Count(job.FilesDone, TextId.File, TextId.Files), Paths.Size(job.BytesDone));
+            string done = L.F(doneText, Paths.Count(job.FilesDone, "Datei", "Dateien"), Paths.Size(job.BytesDone));
             if (job.Warnings > 0)
             {
                 color = Ui.Yellow;
-                return Texte.Get(TextId.NotesInLog, done, Paths.Count(job.Warnings, TextId.NoteOne, TextId.NoteMany));
+                return L.F("{0} {1} im Protokoll.", done, Paths.Count(job.Warnings, "Hinweis", "Hinweise"));
             }
             color = Ui.Green;
             return done;

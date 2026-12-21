@@ -26,9 +26,9 @@ namespace ProfilPilot
 
         private static readonly string[][] Sections =
         {
-            new[] { "Documents", Texte.Get(TextId.UsmtDocuments) },
-            new[] { "Applications", Texte.Get(TextId.UsmtApplications) },
-            new[] { "WindowsComponents", Texte.Get(TextId.GroupWindows) }
+            new[] { "Documents", L.T("Dateien und Ordner") },
+            new[] { "Applications", L.T("Programme und ihre Einstellungen") },
+            new[] { "WindowsComponents", L.T("Windows-Einstellungen") }
         };
 
         public XmlDocument Result { get { return _doc; } }
@@ -40,7 +40,7 @@ namespace ProfilPilot
             var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 16L * 1024 * 1024 };
             using (var sr = new StringReader(xml))
             using (var r = XmlReader.Create(sr, settings)) doc.Load(r);
-            if (doc.DocumentElement == null || doc.DocumentElement.Name != "Configuration") throw new InvalidDataException(Texte.Get(TextId.ConfigXmlUnknown));
+            if (doc.DocumentElement == null || doc.DocumentElement.Name != "Configuration") throw new InvalidDataException(L.T("Config.xml hat keinen bekannten Aufbau."));
             Sanitize(doc);
             return doc;
         }
@@ -106,10 +106,11 @@ namespace ProfilPilot
         {
             _doc = (XmlDocument)doc.Clone();
             Theme.Refresh();
-            Text = Texte.Get(TextId.UsmtScopeTitle);
+            Text = L.T("Umfang der USMT-Sicherung");
             Icon = Ui.WindowIcon();
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
+            Resizable = true; // Dialog mit Liste: veränderbar, ohne gemerkte Größe (ab 1.35, Regel vom 20.12.2026)
             BackColor = Ui.Back;
             Font = new Font("Segoe UI", 9.5f);
             using (var g = CreateGraphics()) k = g.DpiX / 96f;
@@ -119,7 +120,7 @@ namespace ProfilPilot
             {
                 BackColor = Ui.Back,
                 ForeColor = Ui.Muted,
-                Text = Texte.Get(TextId.UsmtScopeIntro)
+                Text = L.T("Abgewählte Bereiche überträgt USMT nicht. Im Zweifel alles ausgewählt lassen; die Liste stammt von USMT selbst und hängt davon ab, was auf diesem PC installiert ist.")
             };
             intro.Location = new Point(pad, S(18));
             intro.Fit(W - 2 * pad);
@@ -135,12 +136,15 @@ namespace ProfilPilot
             int vw = card.Width - card.Padding.Horizontal - S(14); // sichtbare Breite (ohne schmale Leiste)
             int y = 0, rows = 0;
             Color tint = ScrollCard.GroupTint;
+            // Zeilen wachsen mit der Breite des Dialogs (Steuerelement, Abstand links, Abstand rechts)
+            var stretch = new List<Tuple<Control, int, int>>();
             Action<int, bool> separator = (top, full) =>
             {
                 if (rows == 0) return; // keine Linie über der ersten Zeile
                 int x = full ? 0 : S(12);
                 var line = new Panel { BackColor = Ui.Border, Location = new Point(x, top), Size = new Size(vw - x, 1) };
                 list.Controls.Add(line);
+                stretch.Add(Tuple.Create((Control)line, x, 0));
                 line.BringToFront();
             };
             foreach (var sec in Sections)
@@ -164,6 +168,7 @@ namespace ProfilPilot
                     Size = new Size(vw, rowH)
                 };
                 list.Controls.Add(head);
+                stretch.Add(Tuple.Create((Control)head, 0, 0));
                 separator(y, true);
                 y += rowH;
                 rows++;
@@ -179,6 +184,7 @@ namespace ProfilPilot
                         Size = new Size(vw - S(24), rowH - 1)
                     };
                     list.Controls.Add(check);
+                    stretch.Add(Tuple.Create((Control)check, S(12), S(12)));
                     separator(y, items[0] == el); // direkt unter der Gruppenzeile über die volle Breite
                     _checks.Add(new KeyValuePair<XmlElement, ModernCheck>(el, check));
                     y += rowH;
@@ -187,19 +193,25 @@ namespace ProfilPilot
             }
             // Luft unter der letzten Zeile hat die Karte selbst (je 4 × Skalierung oben und unten)
             Controls.Add(card);
+            card.Resize += delegate
+            {
+                int w = card.Width - card.Padding.Horizontal - S(14);
+                if (w < S(100)) return;
+                foreach (var t in stretch) t.Item1.Width = w - t.Item2 - t.Item3;
+            };
 
             int by = card.Bottom + S(16);
-            var all = new ModernButton(Texte.Get(TextId.All), '\0', false, k) { Margin = Padding.Empty };
+            var all = new ModernButton(L.T("Alle"), '\0', false, k) { Margin = Padding.Empty };
             all.Click += (s, e) => { foreach (var c in _checks) c.Value.Checked = true; };
-            var none = new ModernButton(Texte.Get(TextId.NoneButton), '\0', false, k) { Margin = Padding.Empty };
+            var none = new ModernButton(L.T("Keine"), '\0', false, k) { Margin = Padding.Empty };
             none.Click += (s, e) => { foreach (var c in _checks) c.Value.Checked = false; };
-            var ok = new ModernButton(Texte.Get(TextId.Apply), '\0', true, k) { Margin = Padding.Empty };
+            var ok = new ModernButton(L.T("Übernehmen"), '\0', true, k) { Margin = Padding.Empty };
             ok.Click += (s, e) =>
             {
                 foreach (var c in _checks) c.Key.SetAttribute("migrate", c.Value.Checked ? "yes" : "no");
                 DialogResult = DialogResult.OK;
             };
-            var cancel = new ModernButton(Texte.Get(TextId.Cancel), '\0', false, k) { Margin = Padding.Empty, DialogResult = DialogResult.Cancel };
+            var cancel = new ModernButton(L.T("Abbrechen"), '\0', false, k) { Margin = Padding.Empty, DialogResult = DialogResult.Cancel };
             all.Location = new Point(pad, by);
             none.Location = new Point(all.Right + S(8), by);
             ok.Location = new Point(W - pad - ok.Width, by);
@@ -208,6 +220,10 @@ namespace ProfilPilot
             AcceptButton = ok;
             CancelButton = cancel;
             ClientSize = new Size(W, by + ok.Height + S(20));
+            // erst nach der endgültigen Größe verankern (die Abstände zum Rand zählen ab jetzt)
+            card.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            all.Anchor = none.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+            ok.Anchor = cancel.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
             Theme.Apply(this);
         }
 

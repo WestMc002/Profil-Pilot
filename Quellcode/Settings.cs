@@ -49,7 +49,7 @@ namespace ProfilPilot
         /// <summary>Zeitpunkt der letzten Prüfung (lokal; gespeichert in UTC, ISO 8601).</summary>
         public DateTime UpdateLast = DateTime.MinValue;
         /// <summary>Sprache der Oberfläche: Auto (nach Windows), DE oder EN.</summary>
-        public UiLanguage Language = UiLanguage.Auto;
+        public string Language = L.AutoSetting; // Code („de“, „en“) oder „Auto“
         /// <summary>Screenshots: nichts speichern.</summary>
         public bool ReadOnly;
 
@@ -95,7 +95,7 @@ namespace ProfilPilot
                         case "WeitereOrdner": s.Extras = v; break;
                         case "Ausschluesse": s.Exclude = v; break;
                         case "MaxDateiMB": int.TryParse(v, out s.MaxFileMb); if (s.MaxFileMb < 0) s.MaxFileMb = 0; break;
-                        case "Sprache": s.Language = Texte.ParseLanguage(v); break;
+                        case "Sprache": s.Language = L.ParseSetting(v); break;
                         case "UpdatesPruefen": s.UpdateCheck = v != "0"; break;
                         case "UpdatesAutomatisch": s.UpdateAutoInstall = v == "1"; break;
                         case "UpdatesZuletzt":
@@ -133,7 +133,7 @@ namespace ProfilPilot
             Add(sb, "WeitereOrdner", Extras);
             Add(sb, "Ausschluesse", Exclude);
             Add(sb, "MaxDateiMB", MaxFileMb.ToString());
-            Add(sb, "Sprache", Language.ToString());
+            Add(sb, "Sprache", Language);
             Add(sb, "UpdatesPruefen", UpdateCheck ? "1" : "0");
             Add(sb, "UpdatesAutomatisch", UpdateAutoInstall ? "1" : "0");
             Add(sb, "UpdatesZuletzt", UpdateLast == DateTime.MinValue ? "" :

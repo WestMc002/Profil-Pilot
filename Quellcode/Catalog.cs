@@ -56,22 +56,22 @@ namespace ProfilPilot
 
     internal static class Catalog
     {
-        public static readonly string GroupFolders = Texte.Get(TextId.GroupFolders);
-        public static readonly string GroupBrowser = Texte.Get(TextId.GroupBrowser);
-        public static readonly string GroupOffice = Texte.Get(TextId.GroupOffice);
-        public static readonly string GroupWindows = Texte.Get(TextId.GroupWindows);
-        public static readonly string GroupExtra = Texte.Get(TextId.GroupExtra);
+        public static readonly string GroupFolders = L.T("Persönliche Ordner");
+        public static readonly string GroupBrowser = L.T("Browser-Lesezeichen");
+        public static readonly string GroupOffice = L.T("Office und Outlook");
+        public static readonly string GroupWindows = L.T("Windows-Einstellungen");
+        public static readonly string GroupExtra = L.T("Weitere Ordner");
         public const int MaxExtras = 20;
 
-        /// <summary>Übersetzte Namen der festen Einträge (Id → Text), für den deutschen Namen in der Protokolldatei.</summary>
-        private static readonly Dictionary<string, TextId> NameIds = new Dictionary<string, TextId>(StringComparer.OrdinalIgnoreCase)
+        /// <summary>Deutsche Namen der festen Einträge (Id → Text) für die Protokolldatei.</summary>
+        private static readonly Dictionary<string, string> NameIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            { "Desktop", TextId.ItemDesktop }, { "Dokumente", TextId.ItemDocuments }, { "Downloads", TextId.ItemDownloads },
-            { "Bilder", TextId.ItemPictures }, { "Musik", TextId.ItemMusic }, { "Videos", TextId.ItemVideos },
-            { "Signaturen", TextId.ItemSignatures }, { "Vorlagen", TextId.ItemTemplates }, { "Woerterbuecher", TextId.ItemDictionaries },
-            { "Outlook", TextId.ItemPst }, { "Autovervollstaendigung", TextId.ItemAutocomplete }, { "Netzlaufwerke", TextId.ItemNetDrives },
-            { "Drucker", TextId.ItemPrinters }, { "Hintergrund", TextId.ItemWallpaper }, { "Kurznotizen", TextId.ItemStickyNotes },
-            { "Schnellzugriff", TextId.ItemQuickAccess }
+            { "Desktop", "Desktop" }, { "Dokumente", "Dokumente" }, { "Downloads", "Downloads" },
+            { "Bilder", "Bilder" }, { "Musik", "Musik" }, { "Videos", "Videos" },
+            { "Signaturen", "Outlook-Signaturen" }, { "Vorlagen", "Office-Vorlagen (z. B. Normal.dotm)" }, { "Woerterbuecher", "Benutzerwörterbücher" },
+            { "Outlook", "Outlook-Datendateien (.pst)" }, { "Autovervollstaendigung", "Outlook-Autovervollständigung" }, { "Netzlaufwerke", "Netzlaufwerke" },
+            { "Drucker", "Netzwerkdrucker" }, { "Hintergrund", "Desktop-Hintergrund" }, { "Kurznotizen", "Kurznotizen (Sticky Notes)" },
+            { "Schnellzugriff", "Schnellzugriff im Explorer (angeheftete Ordner)" }
         };
 
         /// <summary>Alle Einträge mit den Pfaden des angemeldeten Benutzers.</summary>
@@ -80,12 +80,12 @@ namespace ProfilPilot
             string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             var l = new List<Item>();
-            Folder(l, "Desktop", Texte.Get(TextId.ItemDesktop), MenuHelper.Monitor, KnownFolders.Get(KnownFolders.Desktop), GroupFolders, @"Dateien\Desktop");
-            Folder(l, "Dokumente", Texte.Get(TextId.ItemDocuments), MenuHelper.Document, KnownFolders.Get(KnownFolders.Documents), GroupFolders, @"Dateien\Dokumente");
-            Folder(l, "Downloads", Texte.Get(TextId.ItemDownloads), MenuHelper.Download, KnownFolders.Get(KnownFolders.Downloads), GroupFolders, @"Dateien\Downloads");
-            Folder(l, "Bilder", Texte.Get(TextId.ItemPictures), MenuHelper.Photo, KnownFolders.Get(KnownFolders.Pictures), GroupFolders, @"Dateien\Bilder");
-            Folder(l, "Musik", Texte.Get(TextId.ItemMusic), MenuHelper.Audio, KnownFolders.Get(KnownFolders.Music), GroupFolders, @"Dateien\Musik");
-            Folder(l, "Videos", Texte.Get(TextId.ItemVideos), MenuHelper.Video, KnownFolders.Get(KnownFolders.Videos), GroupFolders, @"Dateien\Videos");
+            Folder(l, "Desktop", L.T("Desktop"), MenuHelper.Monitor, KnownFolders.Get(KnownFolders.Desktop), GroupFolders, @"Dateien\Desktop");
+            Folder(l, "Dokumente", L.T("Dokumente"), MenuHelper.Document, KnownFolders.Get(KnownFolders.Documents), GroupFolders, @"Dateien\Dokumente");
+            Folder(l, "Downloads", L.T("Downloads"), MenuHelper.Download, KnownFolders.Get(KnownFolders.Downloads), GroupFolders, @"Dateien\Downloads");
+            Folder(l, "Bilder", L.T("Bilder"), MenuHelper.Photo, KnownFolders.Get(KnownFolders.Pictures), GroupFolders, @"Dateien\Bilder");
+            Folder(l, "Musik", L.T("Musik"), MenuHelper.Audio, KnownFolders.Get(KnownFolders.Music), GroupFolders, @"Dateien\Musik");
+            Folder(l, "Videos", L.T("Videos"), MenuHelper.Video, KnownFolders.Get(KnownFolders.Videos), GroupFolders, @"Dateien\Videos");
 
             l.Add(new Item { Id = "Chrome", Name = "Google Chrome", Group = GroupBrowser, Glyph = MenuHelper.Globe, Kind = ItemKind.Chromium,
                 Source = Path.Combine(local, @"Google\Chrome\User Data"), Store = @"Browser\Chrome", Process = "chrome", Exe = "chrome.exe" });
@@ -94,22 +94,22 @@ namespace ProfilPilot
             l.Add(new Item { Id = "Firefox", Name = "Mozilla Firefox", Group = GroupBrowser, Glyph = MenuHelper.Globe, Kind = ItemKind.Firefox,
                 Source = Path.Combine(roaming, @"Mozilla\Firefox"), Store = @"Browser\Firefox", Process = "firefox", Exe = "firefox.exe" });
 
-            Folder(l, "Signaturen", Texte.Get(TextId.ItemSignatures), MenuHelper.Mail, Path.Combine(roaming, @"Microsoft\Signatures"), GroupOffice, @"Office\Signaturen");
-            Folder(l, "Vorlagen", Texte.Get(TextId.ItemTemplates), MenuHelper.Document, Path.Combine(roaming, @"Microsoft\Templates"), GroupOffice, @"Office\Vorlagen");
-            Folder(l, "Woerterbuecher", Texte.Get(TextId.ItemDictionaries), MenuHelper.Document, Path.Combine(roaming, @"Microsoft\UProof"), GroupOffice, @"Office\Woerterbuecher");
-            l.Add(new Item { Id = "Outlook", Name = Texte.Get(TextId.ItemPst), Group = GroupOffice, Glyph = MenuHelper.Mail, Kind = ItemKind.Pst,
+            Folder(l, "Signaturen", L.T("Outlook-Signaturen"), MenuHelper.Mail, Path.Combine(roaming, @"Microsoft\Signatures"), GroupOffice, @"Office\Signaturen");
+            Folder(l, "Vorlagen", L.T("Office-Vorlagen (z. B. Normal.dotm)"), MenuHelper.Document, Path.Combine(roaming, @"Microsoft\Templates"), GroupOffice, @"Office\Vorlagen");
+            Folder(l, "Woerterbuecher", L.T("Benutzerwörterbücher"), MenuHelper.Document, Path.Combine(roaming, @"Microsoft\UProof"), GroupOffice, @"Office\Woerterbuecher");
+            l.Add(new Item { Id = "Outlook", Name = L.T("Outlook-Datendateien (.pst)"), Group = GroupOffice, Glyph = MenuHelper.Mail, Kind = ItemKind.Pst,
                 Source = CurrentUser.Profile, Store = @"Office\Outlook-Dateien", Process = "outlook" });
-            l.Add(new Item { Id = "Autovervollstaendigung", Name = Texte.Get(TextId.ItemAutocomplete), Group = GroupOffice, Glyph = MenuHelper.Mail, Kind = ItemKind.Autocomplete,
+            l.Add(new Item { Id = "Autovervollstaendigung", Name = L.T("Outlook-Autovervollständigung"), Group = GroupOffice, Glyph = MenuHelper.Mail, Kind = ItemKind.Autocomplete,
                 Source = Path.Combine(local, @"Microsoft\Outlook\RoamCache"), Store = @"Office\Autovervollstaendigung", Process = "outlook" });
 
-            l.Add(new Item { Id = "Netzlaufwerke", Name = Texte.Get(TextId.ItemNetDrives), Group = GroupWindows, Glyph = MenuHelper.Network, Kind = ItemKind.NetDrives, Store = @"Windows\Netzlaufwerke.txt" });
-            l.Add(new Item { Id = "Drucker", Name = Texte.Get(TextId.ItemPrinters), Group = GroupWindows, Glyph = MenuHelper.Print, Kind = ItemKind.Printers, Store = @"Windows\Drucker.txt" });
-            l.Add(new Item { Id = "Hintergrund", Name = Texte.Get(TextId.ItemWallpaper), Group = GroupWindows, Glyph = MenuHelper.Photo, Kind = ItemKind.Wallpaper, Store = @"Windows\Hintergrund" });
+            l.Add(new Item { Id = "Netzlaufwerke", Name = L.T("Netzlaufwerke"), Group = GroupWindows, Glyph = MenuHelper.Network, Kind = ItemKind.NetDrives, Store = @"Windows\Netzlaufwerke.txt" });
+            l.Add(new Item { Id = "Drucker", Name = L.T("Netzwerkdrucker"), Group = GroupWindows, Glyph = MenuHelper.Print, Kind = ItemKind.Printers, Store = @"Windows\Drucker.txt" });
+            l.Add(new Item { Id = "Hintergrund", Name = L.T("Desktop-Hintergrund"), Group = GroupWindows, Glyph = MenuHelper.Photo, Kind = ItemKind.Wallpaper, Store = @"Windows\Hintergrund" });
             string notesPkg = Path.Combine(local, @"Packages\Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe");
-            l.Add(new Item { Id = "Kurznotizen", Name = Texte.Get(TextId.ItemStickyNotes), Group = GroupWindows, Glyph = MenuHelper.Document, Kind = ItemKind.Files,
+            l.Add(new Item { Id = "Kurznotizen", Name = L.T("Kurznotizen (Sticky Notes)"), Group = GroupWindows, Glyph = MenuHelper.Document, Kind = ItemKind.Files,
                 Source = Path.Combine(notesPkg, "LocalState"), Store = @"Windows\Kurznotizen", Process = "Microsoft.Notes",
                 FileNames = new[] { "plum.sqlite", "plum.sqlite-wal", "plum.sqlite-shm" }, RequireDir = notesPkg });
-            l.Add(new Item { Id = "Schnellzugriff", Name = Texte.Get(TextId.ItemQuickAccess), Group = GroupWindows, Glyph = MenuHelper.Pin, Kind = ItemKind.Files,
+            l.Add(new Item { Id = "Schnellzugriff", Name = L.T("Schnellzugriff im Explorer (angeheftete Ordner)"), Group = GroupWindows, Glyph = MenuHelper.Pin, Kind = ItemKind.Files,
                 Source = Path.Combine(roaming, @"Microsoft\Windows\Recent\AutomaticDestinations"), Store = @"Windows\Schnellzugriff",
                 FileNames = new[] { "f01b4d95cf55d32a.automaticDestinations-ms" }, RequireDir = Path.Combine(roaming, @"Microsoft\Windows\Recent") });
 
@@ -119,8 +119,8 @@ namespace ProfilPilot
                     if (Paths.IsInside(b.Source, a.Source) && !Paths.Same(a.Source, b.Source)) a.Nested.Add(b.Source);
             foreach (var it in l)
             {
-                TextId t;
-                if (NameIds.TryGetValue(it.Id, out t)) it.NameDe = Texte.German(t);
+                string t;
+                if (NameIds.TryGetValue(it.Id, out t)) it.NameDe = t;
             }
             var od = OneDriveRoots();
             foreach (var it in l.Where(x => x.Kind == ItemKind.Folder && !string.IsNullOrEmpty(x.Source)))
@@ -135,8 +135,8 @@ namespace ProfilPilot
             string leafDe = null;
             if (string.IsNullOrEmpty(leaf))
             {
-                leaf = Texte.Get(TextId.DriveName, path.Substring(0, 1));
-                leafDe = Texte.German(TextId.DriveName, path.Substring(0, 1));
+                leaf = L.F("Laufwerk {0}", path.Substring(0, 1));
+                leafDe = L.De("Laufwerk {0}", path.Substring(0, 1));
             }
             string rel = "";
             if (Paths.IsInside(path, CurrentUser.Profile) && !Paths.Same(path, CurrentUser.Profile))
@@ -162,17 +162,17 @@ namespace ProfilPilot
         /// </summary>
         public static string CheckExtra(string path, List<Item> items)
         {
-            if (Paths.IsNetwork(path)) return Texte.Get(TextId.ExtraNetwork);
-            if (Path.GetPathRoot(path).TrimEnd('\\').Length >= path.TrimEnd('\\').Length) return Texte.Get(TextId.ExtraWholeDrive);
-            if (Paths.Same(path, CurrentUser.Profile) || Paths.IsInside(CurrentUser.Profile, path)) return Texte.Get(TextId.ExtraWholeProfile);
-            if (Paths.IsInside(path, Environment.GetFolderPath(Environment.SpecialFolder.Windows))) return Texte.Get(TextId.ExtraWindows);
+            if (Paths.IsNetwork(path)) return L.T("Ordner im Netzwerk werden nicht gesichert.");
+            if (Path.GetPathRoot(path).TrimEnd('\\').Length >= path.TrimEnd('\\').Length) return L.T("Ein ganzes Laufwerk lässt sich nicht als Ordner sichern.");
+            if (Paths.Same(path, CurrentUser.Profile) || Paths.IsInside(CurrentUser.Profile, path)) return L.T("Das ganze Benutzerprofil bitte über „Komplettes Profil (USMT)“ umziehen.");
+            if (Paths.IsInside(path, Environment.GetFolderPath(Environment.SpecialFolder.Windows))) return L.T("Ordner von Windows werden nicht gesichert.");
             Msg inProfile = ProtectedInProfile(path);
             if (inProfile != null) return inProfile;
             foreach (var it in items.Where(x => x.Kind == ItemKind.Folder && !string.IsNullOrEmpty(x.Source)))
             {
-                if (Paths.Same(path, it.Source)) return Texte.Get(TextId.ExtraExists, it.Name);
-                if (Paths.IsInside(path, it.Source)) return Texte.Get(TextId.ExtraInside, it.Name);
-                if (Paths.IsInside(it.Source, path)) return Texte.Get(TextId.ExtraContains, it.Name);
+                if (Paths.Same(path, it.Source)) return L.F("Diesen Ordner gibt es schon („{0}“).", it.Name);
+                if (Paths.IsInside(path, it.Source)) return L.F("Der Ordner liegt in „{0}“ und wird dort schon gesichert.", it.Name);
+                if (Paths.IsInside(it.Source, path)) return L.F("Der Ordner enthält „{0}“. Bitte einen Ordner darin wählen.", it.Name);
             }
             return null;
         }
@@ -185,14 +185,14 @@ namespace ProfilPilot
         {
             string profile = CurrentUser.Profile;
             try { path = Path.GetFullPath(path); }
-            catch { return Texte.Both(TextId.PathInvalid); }
+            catch { return Msg.Both("Pfad ungültig."); }
             if (!Paths.IsInside(path, profile)) return null;
             string rel = path.Substring(profile.TrimEnd('\\').Length).Trim('\\');
             foreach (string part in rel.Split(new[] { '\\' }, StringSplitOptions.RemoveEmptyEntries))
-                if (part.StartsWith(".", StringComparison.Ordinal)) return Texte.Both(TextId.HiddenFolderNotAllowed);
+                if (part.StartsWith(".", StringComparison.Ordinal)) return Msg.Both("Versteckte Programmordner (beginnen mit „.“) sind nicht erlaubt.");
             string first = rel.Split('\\')[0];
-            if (first.Equals("AppData", StringComparison.OrdinalIgnoreCase)) return Texte.Both(TextId.AppDataNotAllowed);
-            if (first.StartsWith("NTUSER", StringComparison.OrdinalIgnoreCase)) return Texte.Both(TextId.NotAllowed);
+            if (first.Equals("AppData", StringComparison.OrdinalIgnoreCase)) return Msg.Both("Ordner in AppData (Programmeinstellungen, Autostart) sind nicht erlaubt.");
+            if (first.StartsWith("NTUSER", StringComparison.OrdinalIgnoreCase)) return Msg.Both("Nicht erlaubt.");
             return null;
         }
 
@@ -201,22 +201,22 @@ namespace ProfilPilot
         {
             try
             {
-                if (string.IsNullOrEmpty(target) || !Manifest.FullLocalPath(target) || Paths.IsNetwork(target)) return Texte.Both(TextId.TargetNetwork);
-                if (!string.Equals(Path.GetFullPath(target), target, StringComparison.OrdinalIgnoreCase)) return Texte.Both(TextId.TargetAmbiguous);
-                if (Path.GetPathRoot(target).TrimEnd('\\').Length >= target.TrimEnd('\\').Length) return Texte.Both(TextId.TargetDriveRoot);
+                if (string.IsNullOrEmpty(target) || !Manifest.FullLocalPath(target) || Paths.IsNetwork(target)) return Msg.Both("Ziel im Netzwerk oder ungültig – nicht erlaubt");
+                if (!string.Equals(Path.GetFullPath(target), target, StringComparison.OrdinalIgnoreCase)) return Msg.Both("Ziel nicht eindeutig – nicht erlaubt");
+                if (Path.GetPathRoot(target).TrimEnd('\\').Length >= target.TrimEnd('\\').Length) return Msg.Both("Laufwerkswurzel – nicht erlaubt");
                 foreach (var f in new[] { Environment.SpecialFolder.Windows, Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.CommonApplicationData })
                 {
                     string p = Environment.GetFolderPath(f);
-                    if (!string.IsNullOrEmpty(p) && Paths.IsInside(target, p)) return Texte.Both(TextId.TargetSystem);
+                    if (!string.IsNullOrEmpty(p) && Paths.IsInside(target, p)) return Msg.Both("Ziel in einem Systemordner – nicht erlaubt");
                 }
                 if (!Paths.IsInside(target, CurrentUser.Profile) && Paths.IsInside(target, Path.GetDirectoryName(CurrentUser.Profile)))
-                    return Texte.Both(TextId.TargetOtherProfile);
-                if (Paths.Same(target, CurrentUser.Profile)) return Texte.Both(TextId.TargetProfileItself);
+                    return Msg.Both("Ziel im Profil eines anderen Benutzers – nicht erlaubt");
+                if (Paths.Same(target, CurrentUser.Profile)) return Msg.Both("Profilordner selbst – nicht erlaubt");
                 Msg why = ProtectedInProfile(target);
-                if (why != null) return new Msg(why.De.TrimEnd('.') + Texte.German(TextId.TargetSuffix), why.Ui.TrimEnd('.') + Texte.Get(TextId.TargetSuffix));
-                if (Paths.IsLink(target)) return Texte.Both(TextId.TargetLink);
+                if (why != null) return new Msg(why.De.TrimEnd('.') + " (Ziel)", why.Ui.TrimEnd('.') + L.T(" (Ziel)"));
+                if (Paths.IsLink(target)) return Msg.Both("Ziel ist eine Verknüpfung – nicht erlaubt");
             }
-            catch { return Texte.Both(TextId.TargetInvalid); }
+            catch { return Msg.Both("Ziel ungültig"); }
             return null;
         }
 
@@ -329,15 +329,15 @@ namespace ProfilPilot
             switch (it.Kind)
             {
                 case ItemKind.Folder:
-                    if (string.IsNullOrEmpty(it.Source) || !Directory.Exists(LongPath.L(it.Source))) { it.Detail = Texte.Get(TextId.NotPresent); return; }
+                    if (string.IsNullOrEmpty(it.Source) || !Directory.Exists(LongPath.L(it.Source))) { it.Detail = L.T("nicht vorhanden"); return; }
                     long bytes; int files, cloud;
                     Copier.Measure(it.Source, it.Nested, token, out bytes, out files, out cloud, filter);
                     it.Exists = true;
                     it.Bytes = bytes;
                     it.Files = files;
-                    it.Detail = files == 0 ? Texte.Get(TextId.Empty) : Paths.Size(bytes) + " · " + Paths.Count(files, TextId.File, TextId.Files);
-                    if (it.OneDrive) it.Detail += Texte.Get(TextId.InOneDrive);
-                    if (cloud > 0) it.Detail += Texte.Get(TextId.OnlineOnly, Paths.Count(cloud, TextId.File, TextId.Files));
+                    it.Detail = files == 0 ? L.T("leer") : Paths.Size(bytes) + " · " + Paths.Count(files, "Datei", "Dateien");
+                    if (it.OneDrive) it.Detail += L.T(" · in OneDrive");
+                    if (cloud > 0) it.Detail += L.F(" · {0} nur online", Paths.Count(cloud, "Datei", "Dateien"));
                     if (it.Extra) it.Detail += " · " + it.Source;
                     return;
                 case ItemKind.Pst:
@@ -350,8 +350,8 @@ namespace ProfilPilot
                         }
                         it.Files = it.PstFiles.Count;
                         it.Exists = it.Files > 0;
-                        it.Detail = it.Files == 0 ? Texte.Get(TextId.PstNoneOutside) : Paths.Count(it.Files, TextId.File, TextId.Files) + " · " + Paths.Size(it.Bytes);
-                        if (covered > 0) it.Detail += Texte.Get(TextId.PstMoreInFolders, covered);
+                        it.Detail = it.Files == 0 ? L.T("keine außerhalb der persönlichen Ordner") : Paths.Count(it.Files, "Datei", "Dateien") + " · " + Paths.Size(it.Bytes);
+                        if (covered > 0) it.Detail += L.F(" · {0} weitere in den persönlichen Ordnern", covered);
                         return;
                     }
                 case ItemKind.Autocomplete:
@@ -364,7 +364,7 @@ namespace ProfilPilot
                             it.Files = 1;
                             it.Detail = Paths.Size(it.Bytes);
                         }
-                        else it.Detail = Texte.Get(TextId.NotPresent);
+                        else it.Detail = L.T("nicht vorhanden");
                         return;
                     }
                 case ItemKind.Files:
@@ -379,7 +379,7 @@ namespace ProfilPilot
                             catch { }
                         }
                         it.Exists = it.Files > 0;
-                        it.Detail = it.Exists ? Paths.Size(it.Bytes) : Texte.Get(TextId.NotPresent);
+                        it.Detail = it.Exists ? Paths.Size(it.Bytes) : L.T("nicht vorhanden");
                         return;
                     }
                 case ItemKind.Chromium:
@@ -398,9 +398,9 @@ namespace ProfilPilot
                             }
                             catch { }
                         }
-                        it.Detail = !Directory.Exists(it.Source) ? Texte.Get(TextId.NotInstalled)
-                            : profiles.Count == 0 ? Texte.Get(TextId.NoBookmarks)
-                            : Paths.Count(count, TextId.Bookmark, TextId.Bookmarks) + (profiles.Count > 1 ? Texte.Get(TextId.InProfiles, profiles.Count) : "");
+                        it.Detail = !Directory.Exists(it.Source) ? L.T("nicht installiert")
+                            : profiles.Count == 0 ? L.T("keine Lesezeichen")
+                            : Paths.Count(count, "Lesezeichen", "Lesezeichen") + (profiles.Count > 1 ? L.F(" in {0} Profilen", profiles.Count) : "");
                         return;
                     }
                 case ItemKind.Firefox:
@@ -417,9 +417,9 @@ namespace ProfilPilot
                                 }
                                 catch { }
                             }
-                        it.Detail = !Directory.Exists(it.Source) ? Texte.Get(TextId.NotInstalled)
-                            : profiles.Count == 0 ? Texte.Get(TextId.NoBookmarks)
-                            : Paths.Size(it.Bytes) + (profiles.Count > 1 ? Texte.Get(TextId.ProfilesCount, profiles.Count) : "");
+                        it.Detail = !Directory.Exists(it.Source) ? L.T("nicht installiert")
+                            : profiles.Count == 0 ? L.T("keine Lesezeichen")
+                            : Paths.Size(it.Bytes) + (profiles.Count > 1 ? L.F(" · {0} Profile", profiles.Count) : "");
                         return;
                     }
                 case ItemKind.NetDrives:
@@ -427,7 +427,7 @@ namespace ProfilPilot
                         var list = NetDrives.Read();
                         it.Exists = list.Count > 0;
                         it.Files = list.Count;
-                        it.Detail = list.Count == 0 ? Texte.Get(TextId.None) : string.Join(", ", list.Select(x => x.Key + " " + x.Value));
+                        it.Detail = list.Count == 0 ? L.T("keine") : string.Join(", ", list.Select(x => x.Key + " " + x.Value));
                         return;
                     }
                 case ItemKind.Printers:
@@ -436,7 +436,7 @@ namespace ProfilPilot
                         var list = Printers.Read(out def);
                         it.Exists = list.Count > 0;
                         it.Files = list.Count;
-                        it.Detail = list.Count == 0 ? Texte.Get(TextId.None) : string.Join(", ", list);
+                        it.Detail = list.Count == 0 ? L.T("keine") : string.Join(", ", list);
                         return;
                     }
                 case ItemKind.Wallpaper:
@@ -448,7 +448,7 @@ namespace ProfilPilot
                             try { it.Bytes = new FileInfo(file).Length; it.Files = 1; } catch { }
                             it.Detail = Path.GetFileName(file);
                         }
-                        else it.Detail = Texte.Get(TextId.NoWallpaper);
+                        else it.Detail = L.T("keins (Farbe oder Diashow)");
                         return;
                     }
             }

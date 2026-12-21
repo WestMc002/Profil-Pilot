@@ -187,6 +187,17 @@ namespace ProfilPilot
     {
         private const int WM_NCHITTEST = 0x0084, HTCLIENT = 1, HTLEFT = 10, HTBOTTOMRIGHT = 17;
 
+        /// <summary>
+        /// Dialog mit Liste: Größe ziehbar und Maximieren erlaubt, Mindestgröße = Startgröße, keine gemerkte Größe
+        /// (globale Vorgabe „Veränderbare Fenster“ vom 20.12.2026). Im Konstruktor setzen.
+        /// </summary>
+        protected bool Resizable
+        {
+            get { return _resizable; }
+            set { _resizable = value; MaximizeBox = value; SizeGripStyle = value ? SizeGripStyle.Auto : SizeGripStyle.Hide; }
+        }
+        private bool _resizable;
+
         public FixedForm()
         {
             FormBorderStyle = FormBorderStyle.Sizable;
@@ -200,13 +211,14 @@ namespace ProfilPilot
             base.OnLoad(e);
             if (!TopLevel) return; // als Ansicht im Hauptfenster eingebettet: Größe bestimmt das Hauptfenster
             MinimumSize = Size;
+            if (_resizable) return;
             MaximumSize = Size;
         }
 
         protected override void WndProc(ref Message m)
         {
             base.WndProc(ref m);
-            if (m.Msg == WM_NCHITTEST)
+            if (m.Msg == WM_NCHITTEST && !_resizable)
             {
                 int hit = m.Result.ToInt32();
                 if (hit >= HTLEFT && hit <= HTBOTTOMRIGHT) m.Result = (IntPtr)HTCLIENT;
@@ -273,7 +285,7 @@ namespace ProfilPilot
 
                 // Versions-Plakette nach globaler Vorgabe: 12 neben dem Namen (sichtbarer Abstand zum letzten Buchstaben), Höhe 21,
                 // Schrift 10,5 px, Innenabstand je 8, senkrecht mittig zum Namen; Klick öffnet das Info-Fenster
-                string v = Texte.Get(TextId.VersionPill, Ui.DisplayVersion);
+                string v = L.F("Version {0}", Ui.DisplayVersion);
                 var vs = TextRenderer.MeasureText(g, v, fPill, Size.Empty, flags);
                 int ph = (int)Math.Round(21 * k), pw = vs.Width + (int)Math.Round(16 * k);
                 var r = new Rectangle(tx + ts.Width + (int)Math.Round(12 * k), top + (ts.Height - ph) / 2, pw, ph);
@@ -1010,7 +1022,7 @@ namespace ProfilPilot
         internal AboutDialog(Form owner)
         {
             Theme.Refresh();
-            Text = Texte.Get(TextId.AboutApp, Ui.AppName);
+            Text = L.F("Info über {0}", Ui.AppName);
             Icon = Ui.WindowIcon();
             ShowInTaskbar = owner == null;
             StartPosition = owner != null && owner.Visible ? FormStartPosition.CenterParent : FormStartPosition.Manual;
@@ -1045,7 +1057,7 @@ namespace ProfilPilot
             // Angezeigt wird nur Haupt.Neben; die volle Nummer mit Datum steht im Tooltip
             var versionLabel = new Label
             {
-                Text = Texte.Get(TextId.VersionPill, Ui.DisplayVersion),
+                Text = L.F("Version {0}", Ui.DisplayVersion),
                 Font = new Font("Segoe UI", 10.5f),
                 ForeColor = Ui.AccentText,
                 TextAlign = ContentAlignment.MiddleCenter,
@@ -1053,17 +1065,17 @@ namespace ProfilPilot
                 Size = new Size(W, S(26))
             };
             Controls.Add(versionLabel);
-            new ModernToolTip().SetToolTip(versionLabel, Texte.Get(TextId.FullVersionTip, Ui.Version));
+            new ModernToolTip().SetToolTip(versionLabel, L.F("Vollständige Versionsnummer: {0}", Ui.Version));
             y += S(40);
 
             // ---------- Karte mit Eckdaten ----------
             // Screenshots: keine Prüfung, Stand fest "Aktuell" (globale Vorgabe)
             var updates = Demo.Active ? new UpdateHooks
             {
-                Status = () => new UpdateStatus(UpdateKind.Current, Texte.Get(TextId.UpToDate), Texte.Get(TextId.LastChecked, Texte.Date(DateTime.Now))),
+                Status = () => new UpdateStatus(UpdateKind.Current, L.T("Aktuell"), L.F("Zuletzt geprüft {0}", L.Date(DateTime.Now))),
                 Auto = () => true,
                 SetAuto = on => { },
-                CheckNow = () => System.Threading.Tasks.Task.FromResult(new UpdateStatus(UpdateKind.Current, Texte.Get(TextId.UpToDate), Texte.Get(TextId.LastChecked, Texte.Date(DateTime.Now)))),
+                CheckNow = () => System.Threading.Tasks.Task.FromResult(new UpdateStatus(UpdateKind.Current, L.T("Aktuell"), L.F("Zuletzt geprüft {0}", L.Date(DateTime.Now)))),
                 CanInstall = () => false,
                 AutoInstall = () => false,
                 SetAutoInstall = on => { }
@@ -1077,26 +1089,26 @@ namespace ProfilPilot
             table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             var tip = new ModernToolTip();
             string built;
-            try { built = Texte.Date(File.GetLastWriteTime(Application.ExecutablePath)); }
+            try { built = L.Date(File.GetLastWriteTime(Application.ExecutablePath)); }
             catch { built = "-"; }
-            AddRow(table, tip, Texte.Get(TextId.Developer), "Günther Schoder");
-            AddRow(table, tip, Texte.Get(TextId.Built), built);
-            AddRow(table, tip, Texte.Get(TextId.ColorScheme), Theme.Dark ? Texte.Get(TextId.SchemeDark) : Texte.Get(TextId.SchemeLight));
-            AddRow(table, tip, Texte.Get(TextId.ProgramRow), Demo.Active ? @"C:\Tools\Profil Pilot" : Application.StartupPath); // Screenshots: kein privater Pfad
+            AddRow(table, tip, L.T("Entwickler"), "Günther Schoder");
+            AddRow(table, tip, L.T("Erstellt"), built);
+            AddRow(table, tip, L.T("Farbschema"), Theme.Dark ? L.T("dunkel (folgt Windows)") : L.T("hell (folgt Windows)"));
+            AddRow(table, tip, L.T("Programm"), Demo.Active ? @"C:\Tools\Profil Pilot" : Application.StartupPath); // Screenshots: kein privater Pfad
             if (updates != null) AddUpdateRows(table, updates);
             card.Controls.Add(table);
             Controls.Add(card);
             y += card.Height + S(24);
 
             // ---------- Knöpfe ----------
-            var manual = new ModernButton(Texte.Get(TextId.Manual), MenuHelper.Document, false, k);
+            var manual = new ModernButton(L.T("Anleitung"), MenuHelper.Document, false, k);
             manual.Click += (s, e) =>
             {
                 string p = MainForm.ManualPath;
                 if (File.Exists(p)) Ui.Open(p);
-                else MessageBox.Show(this, Texte.Get(TextId.ManualNotFound, Path.GetFileName(p)), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                else MessageBox.Show(this, L.F("{0} wurde im Programmordner nicht gefunden.", Path.GetFileName(p)), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
             };
-            var close = new ModernButton(Texte.Get(TextId.Close), '\0', true, k) { DialogResult = DialogResult.Cancel };
+            var close = new ModernButton(L.T("Schließen"), '\0', true, k) { DialogResult = DialogResult.Cancel };
             int gap = S(14);
             int total = manual.Width + close.Width + gap;
             int bx = (W - total) / 2;
@@ -1157,7 +1169,7 @@ namespace ProfilPilot
             t.RowStyles.Add(rowStyle);
             t.Controls.Add(new Label
             {
-                Text = Texte.Get(TextId.Updates),
+                Text = L.T("Updates"),
                 ForeColor = Ui.Muted,
                 BackColor = Ui.Card,
                 AutoSize = false,
@@ -1172,7 +1184,7 @@ namespace ProfilPilot
             var glyph = new StatusGlyph(k) { BackColor = Ui.Card, Size = new Size(S(20), S(22)), Location = new Point(0, S(2)) };
             var title = new Label { ForeColor = Ui.Text, BackColor = Ui.Card, AutoSize = false, AutoEllipsis = true, UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft };
             var detail = new Label { ForeColor = Ui.Muted, BackColor = Ui.Card, AutoSize = false, AutoEllipsis = true, UseMnemonic = false, TextAlign = ContentAlignment.TopLeft, Font = small };
-            var more = new Label { Text = Texte.Get(TextId.Details), ForeColor = Ui.AccentText, BackColor = Ui.Card, AutoSize = false, UseMnemonic = false, TextAlign = ContentAlignment.TopLeft, Font = small, Cursor = Cursors.Hand, Visible = false };
+            var more = new Label { Text = L.T("Details"), ForeColor = Ui.AccentText, BackColor = Ui.Card, AutoSize = false, UseMnemonic = false, TextAlign = ContentAlignment.TopLeft, Font = small, Cursor = Cursors.Hand, Visible = false };
             // aufgeklapptes Feld mit dem technischen Originaltext (markier- und kopierbar)
             var box = new Panel { BackColor = Ui.Back, Visible = false, Padding = new Padding(S(8), S(6), S(8), S(6)) };
             var boxText = new TextBox
@@ -1188,11 +1200,11 @@ namespace ProfilPilot
                 TabStop = false
             };
             box.Controls.Add(boxText);
-            var check = new ModernButton(Texte.Get(TextId.CheckNow), MenuHelper.Refresh, false, k) { Margin = Padding.Empty };
-            var install = new ModernButton(Texte.Get(TextId.UpdateButton), MenuHelper.Download, true, k) { Margin = Padding.Empty };
-            var page = new ModernButton(Texte.Get(TextId.ReleasePage), MenuHelper.Link, false, k) { Margin = Padding.Empty };
+            var check = new ModernButton(L.T("Jetzt prüfen"), MenuHelper.Refresh, false, k) { Margin = Padding.Empty };
+            var install = new ModernButton(L.T("Aktualisieren"), MenuHelper.Download, true, k) { Margin = Padding.Empty };
+            var page = new ModernButton(L.T("Release-Seite"), MenuHelper.Link, false, k) { Margin = Padding.Empty };
             var tip = new ModernToolTip();
-            tip.SetToolTip(install, Texte.Get(TextId.UpdateButtonTip));
+            tip.SetToolTip(install, L.T("Programm beenden, auf die neue Version aktualisieren und neu starten"));
             foreach (var b in new[] { check, install, page })
             {
                 b.HeightUnits = 30;
@@ -1248,7 +1260,7 @@ namespace ProfilPilot
                 else on = false;
                 open = on;
                 boxText.Text = moreText;
-                more.Text = open ? Texte.Get(TextId.Less) : Texte.Get(TextId.Details);
+                more.Text = open ? L.T("Weniger") : L.T("Details");
                 box.Visible = open;
                 int d = want - boxHeight;
                 boxHeight = want;
@@ -1273,7 +1285,7 @@ namespace ProfilPilot
                 tip.SetToolTip(title, st.Title);
                 // automatische Prüfung aus: statt „Zuletzt geprüft …“ der Hinweis, warum nichts gefunden wird (Datum im Tooltip)
                 bool autoOff = updates.Auto != null && !updates.Auto() && (st.Kind == UpdateKind.Current || st.Kind == UpdateKind.Unknown && string.IsNullOrEmpty(st.Detail));
-                detail.Text = autoOff ? Texte.Get(TextId.AutoCheckOff) : st.Detail;
+                detail.Text = autoOff ? L.T("Automatische Prüfung aus") : st.Detail;
                 tip.SetToolTip(detail, autoOff && !string.IsNullOrEmpty(st.Detail) ? st.Detail : detail.Text);
                 moreText = st.More ?? "";
                 more.Visible = moreText.Length > 0;
@@ -1289,7 +1301,7 @@ namespace ProfilPilot
 
             check.Click += async (s, e) =>
             {
-                show(new UpdateStatus(UpdateKind.Checking, Texte.Get(TextId.CheckingGitHub), ""));
+                show(new UpdateStatus(UpdateKind.Checking, L.T("Prüfe auf GitHub …"), ""));
                 UpdateStatus st;
                 try { st = await updates.CheckNow(); }
                 catch (Exception ex) { st = UpdateStatus.FromError(ex); }
@@ -1314,6 +1326,146 @@ namespace ProfilPilot
             var v = new Label { Text = value, ForeColor = Ui.Text, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, BackColor = Ui.Card };
             tip.SetToolTip(v, value);
             t.Controls.Add(v, 1, row);
+        }
+    }
+
+    /// <summary>Art einer Info- bzw. Statuszeile (bestimmt Farbe und Symbol).</summary>
+    internal enum InfoKind { Info, Success, Warning, Error }
+
+    /// <summary>
+    /// Info- und Statuszeile nach der globalen Vorgabe vom 21.12.2026 (Referenz RDP Pilot 1.79, InfoBar): eine Zeile mit
+    /// runden Ecken (4 × Skalierung), Fläche 8 % und Rand 28 % der Statusfarbe auf der Farbe darunter, links das Symbol
+    /// (Erfolg Haken grün, Hinweis Info in Akzentfarbe, Warnung orange, Fehler rot), Text einzeilig und senkrecht mittig;
+    /// wird er gekürzt („…“), steht der ganze Text im Tooltip. Erfolgsmeldungen blenden die Seiten selbst nach 5 s aus.
+    /// </summary>
+    internal sealed class InfoBar : Control
+    {
+        private const TextFormatFlags Flags = TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.SingleLine
+            | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis;
+        private static Font _font;
+        private readonly float k;
+        private readonly ModernToolTip _tip = new ModernToolTip();
+        private InfoKind _kind = InfoKind.Info;
+        private bool _cut;
+
+        public InfoBar(float scale)
+        {
+            k = scale;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint
+                | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+            Font = BarFont;
+            TabStop = false;
+        }
+
+        /// <summary>Oberflächenschrift: Segoe UI Variable Text 10,5 pt (Windows 11), sonst Segoe UI.</summary>
+        private static Font BarFont
+        {
+            get
+            {
+                if (_font == null)
+                {
+                    using (var fonts = new InstalledFontCollection())
+                    {
+                        bool variable = false;
+                        foreach (var f in fonts.Families)
+                            if (f.Name == "Segoe UI Variable Text") { variable = true; break; }
+                        _font = new Font(variable ? "Segoe UI Variable Text" : "Segoe UI", 10.5f);
+                    }
+                }
+                return _font;
+            }
+        }
+
+        public InfoKind Kind
+        {
+            get { return _kind; }
+        }
+
+        /// <summary>Meldung setzen; leerer Text blendet die Zeile aus.</summary>
+        public void SetMessage(string text, InfoKind kind)
+        {
+            _kind = kind;
+            Text = text ?? "";
+            Visible = Text.Length > 0;
+            Invalidate();
+        }
+
+        public void Clear()
+        {
+            SetMessage("", InfoKind.Info);
+        }
+
+        private Color KindColor
+        {
+            get
+            {
+                switch (_kind)
+                {
+                    case InfoKind.Success: return Ui.Green;
+                    case InfoKind.Warning: return Ui.Yellow;
+                    case InfoKind.Error: return Ui.Red;
+                    default: return Ui.AccentText;
+                }
+            }
+        }
+
+        private char KindGlyph
+        {
+            get
+            {
+                switch (_kind)
+                {
+                    case InfoKind.Success: return '\uE930';
+                    case InfoKind.Warning: return '\uE7BA';
+                    case InfoKind.Error: return '\uEA39';
+                    default: return MenuHelper.Info;
+                }
+            }
+        }
+
+        private int S(float v) { return (int)Math.Round(v * k); }
+
+        protected override void OnTextChanged(EventArgs e)
+        {
+            base.OnTextChanged(e);
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            Color under = Parent != null ? Parent.BackColor : Ui.Back;
+            g.Clear(under);
+            if (Text.Length == 0) return;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Color color = KindColor;
+            using (var path = Ui.Rounded(new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f), 4 * k))
+            {
+                using (var b = new SolidBrush(Accent.Mix(color, under, 0.08))) g.FillPath(b, path);
+                using (var pen = new Pen(Accent.Mix(color, under, 0.28))) g.DrawPath(pen, path);
+            }
+            int x = S(12), gs = S(16);
+            var img = MenuHelper.Glyph(KindGlyph, color, gs);
+            if (img != null)
+            {
+                g.DrawImage(img, x, (Height - gs) / 2, gs, gs);
+                img.Dispose();
+                x += gs + S(10);
+            }
+            var area = new Rectangle(x, 0, Math.Max(10, Width - x - S(12)), Height);
+            TextRenderer.DrawText(g, Text, Font, area, Ui.Text, Flags);
+            bool cut = TextRenderer.MeasureText(g, Text, Font, new Size(int.MaxValue, Height), Flags & ~TextFormatFlags.EndEllipsis).Width > area.Width;
+            if (cut != _cut || (cut && _tip.GetToolTip(this) != Text))
+            {
+                _cut = cut;
+                _tip.SetToolTip(this, cut ? Text : null);
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) _tip.Dispose();
+            base.Dispose(disposing);
         }
     }
 

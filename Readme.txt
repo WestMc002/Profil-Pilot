@@ -276,7 +276,8 @@ storage location. Then:
 
 “Set scope …”: USMT determines which programs and Windows settings it knows on
 this PC (Config.xml). Individual areas can be deselected. The selection is kept
-in the storage location and also applies on restore.
+in the storage location and also applies on restore. The window can be resized;
+the list grows with it.
 
 Security:
   - Before each run, Profil Pilot copies USMT into a new folder under

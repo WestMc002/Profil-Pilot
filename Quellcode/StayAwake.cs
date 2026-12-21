@@ -53,7 +53,7 @@ namespace ProfilPilot
                     {
                         Version = POWER_REQUEST_CONTEXT_VERSION,
                         Flags = POWER_REQUEST_CONTEXT_SIMPLE_STRING,
-                        SimpleReasonString = Texte.Get(TextId.StayAwakeReason)
+                        SimpleReasonString = L.T("Profil Pilot: Sicherung, Wiederherstellung oder Umzug läuft")
                     };
                     IntPtr h = PowerCreateRequest(ref ctx);
                     if (h == IntPtr.Zero || h == new IntPtr(-1))

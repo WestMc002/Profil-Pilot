@@ -13,14 +13,15 @@ namespace ProfilPilot
     /// <summary>Werte der Seite „Einstellungen“, die erst mit „Speichern“ übernommen werden.</summary>
     internal sealed class SettingsValues
     {
-        public UiLanguage Language;
+        public string Language;
         public bool RememberPosition, UpdateCheck, UpdateAutoInstall;
     }
 
     /// <summary>
     /// Einstellungen als eigene Seite im Hauptfenster (globale Vorgabe vom 03.12.2026, Referenz: Wake on LAN ab 1.113): Karten
     /// in fester Reihenfolge (Allgemein, Fachkarte „Hilfe und Protokolle“, Fenster, Updates), jede Zeile mit Titel, grauer
-    /// Erklärung und Bedienelement rechts; eine Spalte, ab ca. 900 × Skalierung zwei, höchstens 1200 breit. Schalter gelten
+    /// Erklärung und Bedienelement rechts; eine Spalte, ab ca. 900 × Skalierung zwei, ohne Höchstbreite (ab 1.35, Regel vom
+    /// 21.12.2026: die Karten wachsen mit der Fensterbreite). Schalter gelten
     /// erst mit „Speichern“; Knöpfe sind Aktionen und wirken sofort, weil sie keine Einstellung ändern.
     /// </summary>
     internal sealed class SettingsPage : Page
@@ -43,9 +44,9 @@ namespace ProfilPilot
         private readonly Label _lLanguage, _langHint;
         private readonly ModernCheck _position, _check, _auto;
         private readonly ModernButton _save, _cancel;
-        private readonly Label _error;
+        private readonly InfoBar _error; // Meldungszeile links neben „Abbrechen“/„Speichern“ (ab 1.35 im Stil der Infozeilen)
         private readonly List<RowRef> _rows = new List<RowRef>();
-        private readonly System.Windows.Forms.Timer _savedTimer = new System.Windows.Forms.Timer { Interval = 6000 };
+        private readonly System.Windows.Forms.Timer _savedTimer = new System.Windows.Forms.Timer { Interval = 5000 }; // Erfolg nach 5 s ausblenden
 
         private sealed class RowRef
         {
@@ -54,42 +55,42 @@ namespace ProfilPilot
             public Control Right; // Schalter oder Knopf
         }
 
-        public SettingsPage(MainForm main, float scale) : base(scale, Texte.Get(TextId.NavSettings))
+        public SettingsPage(MainForm main, float scale) : base(scale, L.T("Einstellungen"))
         {
             _host = new Panel { BackColor = Ui.Back };
 
             // ---------- Allgemein ----------
-            _cGeneral = NewCard(Texte.Get(TextId.SettingsGeneral));
-            _lLanguage = new Label { Text = Texte.Get(TextId.Language), ForeColor = Ui.Text, BackColor = Ui.Card, AutoSize = true, UseMnemonic = false };
+            _cGeneral = NewCard(L.T("Allgemein"));
+            _lLanguage = new Label { Text = L.T("Sprache"), ForeColor = Ui.Text, BackColor = Ui.Card, AutoSize = true, UseMnemonic = false };
             _cGeneral.Controls.Add(_lLanguage);
-            _langAuto = new ModernPill(Texte.Get(TextId.LanguageAuto, Texte.ResolveLanguage(UiLanguage.Auto) == UiLanguage.DE ? "Deutsch" : "English"), k);
-            _langDe = new ModernPill("Deutsch", k);
-            _langEn = new ModernPill("English", k);
+            _langAuto = new ModernPill(L.F("Automatisch ({0})", L.AutoLanguage.NativeName), k);
+            _langDe = new ModernPill(L.Find("de").NativeName, k);
+            _langEn = new ModernPill(L.Find("en").NativeName, k);
             foreach (var p in new[] { _langAuto, _langDe, _langEn })
             {
                 var pill = p;
                 pill.Click += (s, e) => SetLanguage(pill);
                 _cGeneral.Controls.Add(pill);
             }
-            _langHint = new Label { Text = Texte.Get(TextId.LanguageHint), ForeColor = Ui.Muted, BackColor = Ui.Card, AutoSize = false, UseMnemonic = false, Font = new Font("Segoe UI", 8.75f) };
+            _langHint = new Label { Text = L.T("Die neue Sprache gilt nach einem Neustart, den Profil Pilot nach dem Speichern anbietet."), ForeColor = Ui.Muted, BackColor = Ui.Card, AutoSize = false, UseMnemonic = false, Font = new Font("Segoe UI", 8.75f) };
             _cGeneral.Controls.Add(_langHint);
 
             // ---------- Hilfe und Protokolle (Fachkarte) ----------
-            _cHelp = NewCard(Texte.Get(TextId.SettingsHelp));
-            ActionRow(_cHelp, Texte.Get(TextId.Manual), Texte.Get(TextId.ManualHint), Texte.Get(TextId.OpenButton), MenuHelper.Document, () => OpenManual);
-            ActionRow(_cHelp, Texte.Get(TextId.LogsTitle), Texte.Get(TextId.LogsHint), Texte.Get(TextId.OpenButton), MenuHelper.Folder, () => OpenLogs);
-            ActionRow(_cHelp, Texte.Get(TextId.ErrorLogMenu), Texte.Get(TextId.ErrorLogHint), Texte.Get(TextId.OpenButton), MenuHelper.Document, () => OpenErrorLog);
-            ActionRow(_cHelp, Texte.Get(TextId.AboutApp, Ui.AppName), Texte.Get(TextId.AboutHint), Texte.Get(TextId.ShowButton), MenuHelper.Info, () => ShowAbout);
+            _cHelp = NewCard(L.T("Hilfe und Protokolle"));
+            ActionRow(_cHelp, L.T("Anleitung"), L.T("Ausführliche Beschreibung aller Funktionen in der eingestellten Sprache."), L.T("Öffnen"), MenuHelper.Document, () => OpenManual);
+            ActionRow(_cHelp, L.T("Protokolle"), L.T("Protokolle aller Sicherungen, Wiederherstellungen und USMT-Läufe (Text auf Deutsch)."), L.T("Öffnen"), MenuHelper.Folder, () => OpenLogs);
+            ActionRow(_cHelp, L.T("Fehlerprotokoll"), L.T("Technische Fehler und Ergebnisse von Updates (auf Deutsch)."), L.T("Öffnen"), MenuHelper.Document, () => OpenErrorLog);
+            ActionRow(_cHelp, L.F("Info über {0}", Ui.AppName), L.T("Version, Stand der Updates und Kontakt."), L.T("Anzeigen"), MenuHelper.Info, () => ShowAbout);
 
             // ---------- Fenster ----------
-            _cWindow = NewCard(Texte.Get(TextId.SettingsWindow));
-            _position = Row(_cWindow, Texte.Get(TextId.RememberWindowPosition), Texte.Get(TextId.RememberWindowPositionHint));
-            ActionRow(_cWindow, Texte.Get(TextId.DefaultSizeTitle), Texte.Get(TextId.DefaultSizeHint), Texte.Get(TextId.RestoreButton), MenuHelper.ResetSize, () => ResetSize);
+            _cWindow = NewCard(L.T("Fenster"));
+            _position = Row(_cWindow, L.T("Fensterposition merken"), L.T("Profil Pilot startet an der zuletzt benutzten Stelle statt mittig auf dem Bildschirm."));
+            ActionRow(_cWindow, L.T("Standardgröße"), L.T("Fenster wieder in der Standardgröße mittig auf dem aktuellen Bildschirm anzeigen."), L.T("Wiederherstellen"), MenuHelper.ResetSize, () => ResetSize);
 
             // ---------- Updates ----------
-            _cUpdates = NewCard(Texte.Get(TextId.Updates));
-            _check = Row(_cUpdates, Texte.Get(TextId.CheckAutomatically), Texte.Get(TextId.CheckAutomaticallyHint));
-            _auto = Row(_cUpdates, Texte.Get(TextId.UpdateAutomatically), Texte.Get(TextId.AutoUpdateHint));
+            _cUpdates = NewCard(L.T("Updates"));
+            _check = Row(_cUpdates, L.T("Automatisch prüfen"), L.T("Kurz nach jedem Start still auf GitHub nach einer neuen Version sehen."));
+            _auto = Row(_cUpdates, L.T("Automatisch aktualisieren"), L.T("Eine neue Version ohne Rückfrage installieren, sobald Profil Pilot nicht beschäftigt ist. Profil Pilot startet danach von selbst neu."));
             _check.CheckedChanged += (s, e) => { _auto.Enabled = _check.Checked; if (!_check.Checked) _auto.Checked = false; };
 
             // feste Reihenfolge (globale Vorgabe „Einheitliche Anordnung“; Start und Hintergrund sowie Sichern und
@@ -98,12 +99,12 @@ namespace ProfilPilot
             foreach (var c in _cards) _host.Controls.Add(c);
 
             // ---------- Knöpfe ----------
-            _cancel = new ModernButton(Texte.Get(TextId.Cancel), '\0', false, k) { Margin = Padding.Empty };
-            _save = new ModernButton(Texte.Get(TextId.Save), '\0', true, k) { Margin = Padding.Empty };
+            _cancel = new ModernButton(L.T("Abbrechen"), '\0', false, k) { Margin = Padding.Empty };
+            _save = new ModernButton(L.T("Speichern"), '\0', true, k) { Margin = Padding.Empty };
             _save.Click += (s, e) => Save();
             _cancel.Click += (s, e) => Cancel();
-            _error = new Label { ForeColor = Ui.Red, BackColor = Ui.Back, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false };
-            _savedTimer.Tick += (s, e) => { _savedTimer.Stop(); if (_error.ForeColor == Ui.Green) _error.Text = ""; };
+            _error = new InfoBar(k) { BackColor = Ui.Back, Visible = false };
+            _savedTimer.Tick += (s, e) => { _savedTimer.Stop(); if (_error.Kind == InfoKind.Success) _error.Clear(); };
             _host.Controls.Add(_error);
             _host.Controls.Add(_save);
             _host.Controls.Add(_cancel);
@@ -115,12 +116,12 @@ namespace ProfilPilot
         /// <summary>Werte aus den Einstellungen übernehmen (beim Öffnen, nach „Abbrechen“ oder „Änderungen verwerfen“).</summary>
         public void LoadValues(Settings p)
         {
-            SetLanguage(p.Language == UiLanguage.DE ? _langDe : p.Language == UiLanguage.EN ? _langEn : _langAuto);
+            SetLanguage(p.Language == "de" ? _langDe : p.Language == "en" ? _langEn : _langAuto);
             _position.Checked = p.WindowRememberPosition;
             _check.Checked = p.UpdateCheck;
             _auto.Checked = p.UpdateCheck && p.UpdateAutoInstall;
             _auto.Enabled = _check.Checked;
-            _error.Text = "";
+            _error.Clear();
             ResetChanges();
         }
 
@@ -184,16 +185,16 @@ namespace ProfilPilot
             foreach (var p in new[] { _langAuto, _langDe, _langEn }) p.Checked = p == pill;
         }
 
-        private UiLanguage SelectedLanguage
+        private string SelectedLanguage
         {
-            get { return _langDe.Checked ? UiLanguage.DE : _langEn.Checked ? UiLanguage.EN : UiLanguage.Auto; }
+            get { return _langDe.Checked ? "de" : _langEn.Checked ? "en" : L.AutoSetting; }
         }
 
         private void Save()
         {
             if (Saved == null) return;
             _savedTimer.Stop();
-            _error.Text = "";
+            _error.Clear();
             string problem = Saved(new SettingsValues
             {
                 Language = SelectedLanguage,
@@ -202,10 +203,9 @@ namespace ProfilPilot
                 UpdateAutoInstall = _check.Checked && _auto.Checked
             });
             if (IsDisposed) return;
-            if (problem != null) { _error.ForeColor = Ui.Red; _error.Text = problem; return; }
+            if (problem != null) { _error.SetMessage(problem, InfoKind.Error); return; }
             ResetChanges(); // gespeicherter Stand ist der neue Ausgangspunkt
-            _error.ForeColor = Ui.Green;
-            _error.Text = Texte.Get(TextId.SettingsSaved);
+            _error.SetMessage(L.T("Einstellungen gespeichert."), InfoKind.Success);
             _savedTimer.Start();
         }
 
@@ -269,12 +269,12 @@ namespace ProfilPilot
 
         /// <summary>
         /// Karten in einer Spalte, ab ca. 900 × Skalierung Inhaltsbreite in zwei (jede Karte der Reihe nach in die kürzere
-        /// Spalte), höchstens 1200 × Skalierung breit; darunter rechts „Abbrechen“ und „Speichern“. Ergebnis: Höhe.
+        /// Spalte), ohne Höchstbreite; darunter rechts „Abbrechen“ und „Speichern“, links daneben die Meldungszeile. Ergebnis: Höhe.
         /// </summary>
         private int ArrangeAll(int width)
         {
             int gap = S(16);
-            int W = Math.Max(S(360), Math.Min(width, S(1200)));
+            int W = Math.Max(S(360), width);
             int bottom;
             if (W >= S(900))
             {
