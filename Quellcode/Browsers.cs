@@ -272,7 +272,9 @@ namespace ProfilPilot
             if (!fi.Exists) throw new MsgException(Msg.Both("Lesezeichen-Datei fehlt."));
             string text = SafeIo.ReadText(LongPath.L(jsonPath), (int)MaxSize, Encoding.UTF8); // ein Öffnen, Grenze beim Lesen
             if (text == null) throw new MsgException(Msg.Both("Lesezeichen-Datei ist zu groß."));
-            var root = Json.Parse(text) as Dictionary<string, object>;
+            Dictionary<string, object> root;
+            // Meldung des JSON-Lesers nicht weitergeben: Sie enthält den Inhalt der Datei (hier die Lesezeichen)
+            try { root = Json.Parse(text) as Dictionary<string, object>; } catch (Exception) { root = null; }
             if (root == null) throw new MsgException(Msg.Both("Lesezeichen-Datei ist nicht lesbar."));
             return root;
         }
@@ -361,7 +363,7 @@ namespace ProfilPilot
     {
         public static object Parse(string text)
         {
-            var ser = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 256 };
+            var ser = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }; // Tiefe: Standardgrenze 100, nicht erhöhen
             return ser.DeserializeObject(text);
         }
 

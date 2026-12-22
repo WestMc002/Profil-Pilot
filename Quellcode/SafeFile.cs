@@ -31,14 +31,25 @@ namespace ProfilPilot
     /// Ordner funktionieren.
     ///
     /// Grundlage: WindowGrid 1.111; CopyAccess und kurze Namen aus RDP Pilot 1.83; Profilordner und Anlegen mehrerer Ebenen aus
-    /// Profil Pilot 1.38. Fehler in dieser Datei an den Master-Chat melden, damit alle Programme dieselbe Korrektur bekommen.
+    /// Profil Pilot 1.38. Stand der Vorlage: 22.12.2026 21:00 (CreateNewFile ergänzt; before läuft vor jedem Versuch umzubenennen). Fehler in dieser Datei an den Master-Chat melden, damit alle Programme dieselbe Korrektur bekommen.
     /// </summary>
     internal static class SafeFile
     {
         // ================================================================== Je Programm anpassen (sonst nur Namensraum und erste Zeile)
 
         /// <summary>Läuft das Programm mit Administratorrechten? Im Zweifel ja.</summary>
-        private static bool IsAdmin { get { return Usmt.IsElevated; } }
+        private static bool IsAdmin
+        {
+            get
+            {
+                try
+                {
+                    using (WindowsIdentity id = WindowsIdentity.GetCurrent())
+                        return new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator);
+                }
+                catch (Exception) { return true; }
+            }
+        }
 
         /// <summary>Eigener Datenordner unter %LOCALAPPDATA% bzw. %APPDATA%; null, wenn das Programm keinen hat.</summary>
         private static string DataFolder { get { return Settings.Folder; } }
@@ -148,7 +159,7 @@ namespace ProfilPilot
         /// <param name="check">automatisch geschriebene Datei: Ordner als Administrator prüfen, fehlende Ordner anlegen</param>
         /// <param name="keepAccess">Zugriffsrechte einer vorhandenen Zieldatei übernehmen (wie File.Replace), bevor etwas geschrieben
         /// wird; gelingt das nicht, bleibt die bisherige Datei und es gibt eine IOException mit dem Grund</param>
-        /// <param name="before">läuft unmittelbar vor dem Austausch und kann mit einer Ausnahme abbrechen; bei einer Wiederholung erneut</param>
+        /// <param name="before">läuft unmittelbar vor jedem Versuch umzubenennen (also auch mehrfach) und kann mit einer Ausnahme abbrechen</param>
         internal static void WriteBytes(string path, byte[] data, bool replace = true, bool check = false, bool keepAccess = true, Action before = null)
         {
             string full = Path.GetFullPath(path), name = Path.GetFileName(full);
@@ -186,9 +197,13 @@ namespace ProfilPilot
                         catch (Exception ex) { throw new IOException(TextAccess(full, ex.Message), ex); }
                     fs.Write(data, 0, data.Length);
                     fs.Flush(true);
-                    if (before != null) before();
-                    Func<bool> unchanged = null;
-                    if (old != null && old.Exists) unchanged = () => old.Same(ReadTarget(folder, name, full));
+                    // vor jedem Versuch umzubenennen: erst Kennung und Rechte, dann before (Inhaltsprüfung des Aufrufers)
+                    Func<bool> unchanged = () =>
+                    {
+                        if (old != null && old.Exists && !old.Same(ReadTarget(folder, name, full))) return false;
+                        if (before != null) before();
+                        return true;
+                    };
                     try
                     {
                         if (!folder.Rename(h, name, replace && (old == null || old.Exists), unchanged))
@@ -258,6 +273,29 @@ namespace ProfilPilot
                     byte[] b = new UTF8Encoding(false).GetBytes(text);
                     fs.Write(b, 0, b.Length);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Neue Datei anlegen und offen zurückgeben (z. B. Laufprotokoll, das während eines Laufs offen bleibt). Geschrieben wird
+        /// nur über diesen Handle, die Datei wird nie noch einmal über den Pfad geöffnet. Gibt es sie schon, schlägt es fehl.
+        /// Andere Programme können sie währenddessen lesen, aber nicht ändern, umbenennen oder löschen.
+        /// </summary>
+        internal static FileStream CreateNewFile(string path, bool check = true)
+        {
+            string full = Path.GetFullPath(path);
+            using (var folder = new Folder(Path.GetDirectoryName(full), check, check))
+            {
+                SafeFileHandle h = folder.Open(Path.GetFileName(full), GenericRead | GenericWrite, ShareRead, NtCreate, 0);
+                bool ok = false;
+                try
+                {
+                    folder.Verify(h);
+                    var fs = new FileStream(h, FileAccess.ReadWrite, 4096);
+                    ok = true;
+                    return fs;
+                }
+                finally { if (!ok) h.Dispose(); }
             }
         }
 
