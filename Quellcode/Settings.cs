@@ -62,15 +62,84 @@ namespace ProfilPilot
 
         public static string LogFolder { get { return Path.Combine(Folder, "Protokolle"); } }
 
+        /// <summary>Gleiche Grenze beim Lesen und Schreiben, damit nie eine Datei entsteht, die danach nicht mehr lesbar ist.</summary>
+        private const int MaxSize = 64 * 1024;
+
+        private static bool _blocked;
+        private static Exception _loadError; // null bei _blocked: zu groß oder beschädigt
+        private static bool _tooBig;
+
+        /// <summary>
+        /// Regel „Eigene Einstellungs- und Datendateien laden“ (22.12.2026): Grund, warum die vorhandene Datei nicht geladen wurde
+        /// (null = in Ordnung). Sie wird dann bis zum Neustart bzw. bis StartOver nicht geschrieben. Erst nach L.Set abfragen.
+        /// </summary>
+        public static string Problem
+        {
+            get
+            {
+                if (!_blocked) return null;
+                if (_loadError != null) return L.F("Die Datei kann nicht gelesen werden: {0}", _loadError.Message);
+                return _tooBig ? L.T("Die Datei ist zu groß.") : L.T("Die Datei ist beschädigt.");
+            }
+        }
+
+        /// <summary>
+        /// Neu beginnen (nur nach Bestätigung): Die alte Datei bleibt als „Einstellungen-alt-<Datum>.ini“ im selben Ordner,
+        /// danach darf wieder geschrieben werden.
+        /// </summary>
+        public static Settings StartOver()
+        {
+            if (File.Exists(FilePath))
+            {
+                string stem = Path.Combine(Folder, "Einstellungen-alt-" + DateTime.Now.ToString("yyyy-MM-dd-HHmmss", System.Globalization.CultureInfo.InvariantCulture));
+                string copy = stem + ".ini";
+                for (int i = 2; File.Exists(copy); i++) copy = stem + "-" + i.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".ini";
+                SafeFile.RenameFile(FilePath, Path.GetFileName(copy));
+                ErrorLog.Add("Einstellungen", "Neu begonnen, alte Datei: " + copy);
+            }
+            _blocked = false;
+            _loadError = null;
+            _tooBig = false;
+            return new Settings();
+        }
+
+        /// <summary>Ein Öffnen, Grenze beim Lesen; ist die Datei gerade anderweitig geöffnet, kurz wiederholen. null = zu groß.</summary>
+        private static string[] ReadFile()
+        {
+            for (int i = 0; ; i++)
+            {
+                try { return SafeIo.ReadLines(FilePath, MaxSize, Encoding.UTF8); }
+                catch (FileNotFoundException) { throw; }
+                catch (DirectoryNotFoundException) { throw; }
+                catch (Exception ex)
+                {
+                    if (i >= 9 || !(ex is IOException || ex is UnauthorizedAccessException)) throw;
+                }
+                System.Threading.Thread.Sleep(100);
+            }
+        }
+
+        /// <summary>Nicht geladene Einstellungen: nichts Automatisches nach Standardwerten tun (keine Prüfung, keine Installation).</summary>
+        private static Settings Blocked(Exception ex, bool tooBig)
+        {
+            _blocked = true;
+            _loadError = ex;
+            _tooBig = tooBig;
+            ErrorLog.Add("Einstellungen", FilePath + " nicht geladen: " + (ex != null ? ex.Message : tooBig ? "zu groß" : "beschädigt"));
+            return new Settings { UpdateCheck = false, UpdateAutoInstall = false };
+        }
+
         public static Settings Load()
         {
             var s = new Settings();
             try
             {
-                var fi = new FileInfo(FilePath);
-                if (!fi.Exists) return s;
-                var lines = SafeIo.ReadLines(FilePath, 64 * 1024, Encoding.UTF8); // ein Öffnen, Grenze beim Lesen
-                if (lines == null) return s;
+                string[] lines;
+                try { lines = ReadFile(); }
+                catch (FileNotFoundException) { return s; }
+                catch (DirectoryNotFoundException) { return s; }
+                if (lines == null) return Blocked(null, true);
+                foreach (string line in lines) if (line.IndexOf('\0') >= 0) return Blocked(null, false); // z. B. nach einem Stromausfall
                 foreach (string line in lines)
                 {
                     int i = line.IndexOf('=');
@@ -107,13 +176,14 @@ namespace ProfilPilot
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { return Blocked(ex, false); }
             return s;
         }
 
         public void Save()
         {
             if (ReadOnly) return;
+            if (_blocked) throw new IOException(L.T("Die Einstellungsdatei wird bis zum Neustart nicht geschrieben."));
             var sb = new StringBuilder();
             sb.Append("[Profil Pilot]\r\n");
             Add(sb, "NavigationAngepinnt", NavPinned ? "1" : "0");
@@ -138,11 +208,9 @@ namespace ProfilPilot
             Add(sb, "UpdatesAutomatisch", UpdateAutoInstall ? "1" : "0");
             Add(sb, "UpdatesZuletzt", UpdateLast == DateTime.MinValue ? "" :
                 UpdateLast.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture));
-            Directory.CreateDirectory(Folder);
-            string tmp = FilePath + ".neu";
-            File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));
-            if (File.Exists(FilePath)) File.Replace(tmp, FilePath, null);
-            else File.Move(tmp, FilePath);
+            byte[] data = new UTF8Encoding(false).GetBytes(sb.ToString());
+            if (data.Length > MaxSize) throw new IOException(L.T("Die Datei ist zu groß."));
+            SafeFile.WriteBytes(FilePath, data, true, true, keepAccess: true); // strengere Rechte der bisherigen Datei bleiben
         }
 
         private static void Add(StringBuilder sb, string key, string value)

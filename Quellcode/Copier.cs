@@ -182,6 +182,37 @@ namespace ProfilPilot
             }
         }
 
+        /// <summary>Liegt unter root eine Datei mit dieser Endung, die kopiert würde (gleiche Regeln wie Measure)?</summary>
+        public static bool Contains(string root, string extension, IList<string> exclude, CancellationToken token, CopyFilter filter)
+        {
+            var stack = new Stack<string>();
+            stack.Push(root);
+            while (stack.Count > 0)
+            {
+                string dir = stack.Pop();
+                try
+                {
+                    foreach (var e in new DirectoryInfo(LongPath.L(dir)).EnumerateFileSystemInfos())
+                    {
+                        token.ThrowIfCancellationRequested();
+                        string full = Path.Combine(dir, e.Name);
+                        if ((e.Attributes & FileAttributes.Directory) != 0)
+                        {
+                            if (!Paths.IsLink(full, e.Attributes) && !Excluded(full, exclude)) stack.Push(full);
+                            continue;
+                        }
+                        if (!e.Name.EndsWith(extension, StringComparison.OrdinalIgnoreCase) || Ignore(e.Name, dir == root) ||
+                            Paths.IsLink(full, e.Attributes) || IsCloudOnly(e.Attributes)) continue;
+                        var fi = e as FileInfo;
+                        if (filter == null || !filter.Excludes(e.Name, fi != null ? fi.Length : 0)) return true;
+                    }
+                }
+                catch (OperationCanceledException) { throw; }
+                catch { } // nicht lesbar: meldet das Kopieren selbst
+            }
+            return false;
+        }
+
         /// <summary>Ordner src nach dst kopieren (dst wird angelegt).</summary>
         public void CopyTree(string src, string dst, IList<string> exclude, CopyResult r)
         {

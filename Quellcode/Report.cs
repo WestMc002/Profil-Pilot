@@ -41,16 +41,15 @@ namespace ProfilPilot
                 try
                 {
                     string p = Path.Combine(job.Folder, fileName);
-                    File.WriteAllText(LongPath.L(p), html, new UTF8Encoding(true));
+                    SafeFile.WriteText(LongPath.L(p), html, new UTF8Encoding(true));
                     result = p;
                 }
                 catch { }
             }
             try
             {
-                Directory.CreateDirectory(Settings.LogFolder);
                 string p = Path.Combine(Settings.LogFolder, Path.GetFileNameWithoutExtension(fileName) + " " + DateTime.Now.ToString("yyyy-MM-dd HHmmss") + ".html");
-                File.WriteAllText(p, html, new UTF8Encoding(true));
+                SafeFile.WriteText(p, html, new UTF8Encoding(true), true, true);
                 if (result == null) result = p;
             }
             catch { }

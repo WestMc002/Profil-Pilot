@@ -1183,15 +1183,25 @@ namespace ProfilPilot
 
         private static bool WriteStartFile(string file, string text)
         {
+            // Nicht über SafeFile: Dort ist die Datei unter ihrem endgültigen Namen noch einen Moment gesperrt, der Neustarthelfer
+            // liest sie aber nur einmal, sobald sie erscheint. Deshalb erst schließen, dann umbenennen (nur ohne Adminrechte genutzt).
+            string tmp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                string tmp = file + ".tmp";
-                File.WriteAllText(tmp, text, new UTF8Encoding(false));
+                using (var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    byte[] b = new UTF8Encoding(false).GetBytes(text);
+                    fs.Write(b, 0, b.Length);
+                }
                 if (File.Exists(file)) File.Delete(file);
                 File.Move(tmp, file);
                 return true;
             }
-            catch { return false; }
+            catch
+            {
+                try { File.Delete(tmp); } catch { }
+                return false;
+            }
         }
 
         private static Process StartRestartHelper(int pid, string attempt, string exe, string work, string attemptId,
@@ -2848,7 +2858,7 @@ else { Start-Program $false }
         public static object Parse(string s)
         {
             int i = 0;
-            object v = Value(s, ref i);
+            object v = Value(s, ref i, 0);
             Skip(s, ref i);
             if (i != s.Length) throw new InvalidDataException("JSON: unerwartete Zeichen am Ende.");
             return v;
@@ -2859,8 +2869,12 @@ else { Start-Program $false }
             while (i < s.Length && char.IsWhiteSpace(s[i])) i++;
         }
 
-        private static object Value(string s, ref int i)
+        /// <summary>Höchste Verschachtelungstiefe: tiefer verschachtelte Antworten werden abgelehnt statt den Stapel zu sprengen.</summary>
+        private const int MaxDepth = 64;
+
+        private static object Value(string s, ref int i, int depth)
         {
+            if (depth > MaxDepth) throw new InvalidDataException("JSON: zu tief verschachtelt.");
             Skip(s, ref i);
             if (i >= s.Length) throw new InvalidDataException("JSON: unerwartetes Ende.");
             char c = s[i];
@@ -2876,7 +2890,7 @@ else { Start-Program $false }
                     string key = Str(s, ref i);
                     Skip(s, ref i);
                     Expect(s, ref i, ':');
-                    d[key] = Value(s, ref i);
+                    d[key] = Value(s, ref i, depth + 1);
                     Skip(s, ref i);
                     if (i < s.Length && s[i] == ',') { i++; continue; }
                     Expect(s, ref i, '}');
@@ -2891,7 +2905,7 @@ else { Start-Program $false }
                 if (i < s.Length && s[i] == ']') { i++; return l; }
                 while (true)
                 {
-                    l.Add(Value(s, ref i));
+                    l.Add(Value(s, ref i, depth + 1));
                     Skip(s, ref i);
                     if (i < s.Length && s[i] == ',') { i++; continue; }
                     Expect(s, ref i, ']');

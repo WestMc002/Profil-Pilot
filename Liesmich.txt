@@ -154,7 +154,10 @@ Technik
   über das Handle der neuen Datei gesetzt.
 - Die Sicherung ist nicht verschlüsselt. Liegt sie im Netzwerk oder auf einem
   Laufwerk ohne BitLocker, weist Profil Pilot vor dem Start darauf hin.
-- Einstellungen: %LOCALAPPDATA%\Profil Pilot\Einstellungen.ini
+- Einstellungen: %LOCALAPPDATA%\Profil Pilot\Einstellungen.ini. Lässt sich die
+  Datei nicht lesen, fragt Profil Pilot beim Start: „Neu beginnen“ (die alte
+  Datei bleibt als „Einstellungen-alt-<Datum>.ini“ erhalten), „Ohne Speichern
+  weiter“ oder „Beenden“. Überschrieben wird sie nie ungefragt.
 
 
 Einstellungen und Fenster

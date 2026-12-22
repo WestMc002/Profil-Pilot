@@ -384,7 +384,7 @@ namespace ProfilPilot
                 { "Die Sicherung landet im Netzwerk. Wer auf die Freigabe zugreifen kann, kann die Daten lesen.", "The backup goes to the network. Anyone with access to the share can read the data." },
                 { "{0}\r\n\r\nProfil Pilot verschlüsselt die Sicherung nicht selbst (persönliche Dateien, Outlook-Datendateien, Kurznotizen). Nach dem Wiederherstellen die Sicherung löschen.\r\n\r\nTrotzdem sichern?", "{0}\r\n\r\nProfil Pilot does not encrypt the backup itself (personal files, Outlook data files, Sticky Notes). Delete the backup after restoring.\r\n\r\nBack up anyway?" },
                 { "Im Ziel sind nur {0} frei, gebraucht werden ca. {1}.\r\n\r\nTrotzdem beginnen?", "Only {0} is free in the target, about {1} is needed.\r\n\r\nStart anyway?" },
-                { "Outlook-Datendateien (.pst) und offene Office-Dokumente lassen sich so nicht sichern.", "Outlook data files (.pst) and open Office documents cannot be backed up this way." },
+                { "Outlook-Dateien (z. B. Datendateien .pst) lassen sich so nicht vollständig sichern.", "Outlook files (e.g. .pst data files) cannot be backed up completely this way." },
                 { "Die Lesezeichen sind erst nach dem Beenden vollständig gespeichert.", "The bookmarks are only completely saved after closing it." },
                 { "Die Daten sind erst nach dem Schließen vollständig gespeichert.", "The data is only completely saved after closing it." },
                 { "Fertig: {0} ({1}) gesichert.", "Done: {0} ({1}) backed up." },
@@ -847,6 +847,17 @@ namespace ProfilPilot
                 { "Halbfertige Sicherung in {0} nur teilweise gelöscht: Es liegen dort Einträge, die nicht von diesem Lauf stammen (z. B. {1}); sie bleiben stehen.", "Incomplete backup in {0} only partly deleted: there are entries that do not come from this run (e.g. {1}); they are kept." },
                 { "Arbeitsordner {0} bleibt stehen: Das Ende des USMT-Programms daraus ist nicht nachgewiesen ({1}). Er wird bei einem späteren Lauf erneut geprüft und gelöscht, sobald das Ende feststeht.", "Work folder {0} is kept: the end of the USMT program started from it has not been verified ({1}). It is checked again on a later run and deleted as soon as the end is certain." },
                 { "Profil Pilot: Sicherung, Wiederherstellung oder Umzug läuft", "Profil Pilot: backup, restore or migration running" },
+                { "Die Datei kann nicht gelesen werden: {0}", "The file cannot be read: {0}" },
+                { "Die Datei ist beschädigt.", "The file is damaged." },
+                { "Die Einstellungsdatei wird bis zum Neustart nicht geschrieben.", "The settings file is not written until restart." },
+                { "Die Einstellungen können nicht geladen werden.\r\n{0}\r\n\r\n{1}\r\n\r\n„Ohne Speichern weiter“: Die Datei bleibt unverändert und wird bis zum Neustart nicht geschrieben. Es gelten Standardwerte, automatische Updates laufen nicht.\r\n„Neu beginnen“: Profil Pilot fängt mit Standardwerten an, die alte Datei bleibt als Kopie im selben Ordner.", "The settings cannot be loaded.\r\n{0}\r\n\r\n{1}\r\n\r\n“Continue without saving”: the file stays unchanged and is not written until restart. Default values apply, automatic updates do not run.\r\n“Start over”: Profil Pilot starts with default values, the old file is kept as a copy in the same folder." },
+                { "Neu beginnen", "Start over" },
+                { "Ohne Speichern weiter", "Continue without saving" },
+                { "Die alte Datei konnte nicht umbenannt werden: {0}", "The old file could not be renamed: {0}" },
+                { "Der Ordner ist umgeleitet oder nicht sicher prüfbar. Mit Administratorrechten wird dort nichts geschrieben: {0}", "The folder is redirected or cannot be verified. Nothing is written there with administrator rights: {0}" },
+                { "„{0}“ bleibt unverändert, weil sich die Zugriffsrechte nicht übernehmen lassen: {1}", "“{0}” stays unchanged because its access rights cannot be carried over: {1}" },
+                { "Angaben zur Sicherung nicht gespeichert: {0}", "Backup details not saved: {0}" },
+                { "„{0}“ wird gerade von einem anderen Programm geändert und wurde nicht ersetzt.", "“{0}” is being changed by another program and was not replaced." },
             };
         }
     }

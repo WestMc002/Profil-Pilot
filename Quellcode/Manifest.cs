@@ -101,10 +101,9 @@ namespace ProfilPilot
                 Add(sb, x.Key + ".Ordner", x.Value.Folder);
                 Add(sb, x.Key + ".ImProfil", x.Value.Relative);
             }
-            string path = Path.Combine(folder, FileName), tmp = path + ".neu";
-            File.WriteAllText(LongPath.L(tmp), sb.ToString(), new UTF8Encoding(false));
-            if (File.Exists(LongPath.L(path))) File.Replace(LongPath.L(tmp), LongPath.L(path), null);
-            else File.Move(LongPath.L(tmp), LongPath.L(path));
+            byte[] data = new UTF8Encoding(false).GetBytes(sb.ToString());
+            if (data.Length > MaxSize) throw new IOException(L.T("Die Datei ist zu groß.")); // gleiche Grenze wie beim Lesen
+            SafeFile.WriteBytes(LongPath.L(Path.Combine(folder, FileName)), data);
         }
 
         private static void Add(StringBuilder sb, string key, string value)

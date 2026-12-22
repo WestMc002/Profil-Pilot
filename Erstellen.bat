@@ -6,7 +6,7 @@ ECHO #                                     #
 ECHO #  Autor: Guenther Schoder            #
 ECHO #         www.westmc002.de            #
 ECHO #                                     #
-ECHO #  Datum: 26.11.2026 / 21.12.2026     #
+ECHO #  Datum: 26.11.2026 / 22.12.2026     #
 ECHO #######################################
 ECHO.
 
@@ -108,7 +108,7 @@ IF ERRORLEVEL 1 (ECHO Hinweis: Screenshots fehlgeschlagen - siehe Screenshots\Fe
 :NOSHOTS
 
 REM Release-Paket fuer GitHub: ZIP (EXE, Liesmich und Readme) und signiertes Manifest im Ordner
-REM Release (Schluessel und Skript in ..\Globale Signatur, bis 21.12.2026 ..\Signatur),
+REM Release (Schluessel und Skript in ..\Globale Signatur),
 REM nur auf Nachfrage: ohne Antwort
 REM nach 10 Sekunden Nein, bei /nopause nie; nach Screenshots (J) ohne Frage.
 REM Ein aelteres Paket wird ersetzt.
@@ -127,7 +127,6 @@ IF NOT EXIST "%PAKETDIR%\" MKDIR "%PAKETDIR%"
 powershell -NoProfile -Command "Compress-Archive -LiteralPath '%EXE%','Liesmich.txt','Readme.txt' -DestinationPath '%PAKETDIR%\%PAKETNAME%' -Force"
 IF ERRORLEVEL 1 GOTO :ERR_PAKET
 SET "SIGNIEREN=%~dp0..\Globale Signatur\Signieren.ps1"
-IF NOT EXIST "%SIGNIEREN%" SET "SIGNIEREN=%~dp0..\Signatur\Signieren.ps1"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%SIGNIEREN%" -Programm "%NAME%" -Version "%SHORTVER%" -Paket "%PAKETDIR%\%PAKETNAME%"
 IF ERRORLEVEL 1 GOTO :ERR_PAKET
 ECHO Release-Paket erstellt und signiert: Release\%PAKETNAME%

@@ -78,6 +78,9 @@ namespace ProfilPilot
         /// <summary>Beim Erstellen der Screenshots nichts schreiben.</summary>
         public static bool Disabled;
 
+        private const long MaxSize = 256 * 1024;
+        private const string OldName = "Fehler.alt.log";
+
         public static string FilePath { get { return Path.Combine(Settings.Folder, "Fehler.log"); } }
 
         public static void Add(string source, string text)
@@ -88,15 +91,7 @@ namespace ProfilPilot
             {
                 try
                 {
-                    Directory.CreateDirectory(Settings.Folder);
-                    var fi = new FileInfo(FilePath);
-                    if (fi.Exists && fi.Length > 256 * 1024)
-                    {
-                        string old = Path.Combine(Settings.Folder, "Fehler.alt.log");
-                        if (File.Exists(old)) File.Delete(old);
-                        File.Move(FilePath, old);
-                    }
-                    File.AppendAllText(FilePath, line + "\r\n", Encoding.UTF8);
+                    SafeFile.Append(FilePath, line + "\r\n", MaxSize, OldName);
                 }
                 catch { }
             }
@@ -110,15 +105,7 @@ namespace ProfilPilot
             {
                 try
                 {
-                    Directory.CreateDirectory(Settings.Folder);
-                    var fi = new FileInfo(FilePath);
-                    if (fi.Exists && fi.Length > 256 * 1024)
-                    {
-                        string old = Path.Combine(Settings.Folder, "Fehler.alt.log");
-                        if (File.Exists(old)) File.Delete(old);
-                        File.Move(FilePath, old);
-                    }
-                    File.AppendAllText(FilePath, DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss") + "  " + header + "\r\n" + text + "\r\n\r\n", Encoding.UTF8);
+                    SafeFile.Append(FilePath, DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss") + "  " + header + "\r\n" + text + "\r\n\r\n", MaxSize, OldName);
                 }
                 catch { }
             }

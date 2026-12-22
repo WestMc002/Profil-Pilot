@@ -151,7 +151,10 @@ Technical details
   handle, timestamps are set through the handle of the new file.
 - The backup is not encrypted. If it is on the network or on a drive without
   BitLocker, Profil Pilot points this out before the start.
-- Settings: %LOCALAPPDATA%\Profil Pilot\Einstellungen.ini
+- Settings: %LOCALAPPDATA%\Profil Pilot\Einstellungen.ini. If the file cannot be
+  read, Profil Pilot asks at startup: “Start over” (the old file is kept as
+  “Einstellungen-alt-<date>.ini”), “Continue without saving” or “Exit”. It is
+  never overwritten without asking.
 
 
 Settings and window

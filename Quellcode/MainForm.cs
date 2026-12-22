@@ -368,8 +368,9 @@ namespace ProfilPilot
 
         public void SavePrefs()
         {
-            if (_demo) return;
-            try { Prefs.Save(); } catch { }
+            if (_demo || Settings.Problem != null) return; // nicht geladene Einstellungen: beim Start gemeldet, nichts nebenbei schreiben
+            try { Prefs.Save(); }
+            catch (Exception ex) { ErrorLog.Add("Einstellungen", "Nicht gespeichert: " + ex.Message); }
         }
 
         /// <summary>Im neuen Profil: passende Sicherung (gleicher Benutzername, anderes Konto) suchen und gleich anbieten.</summary>
@@ -907,7 +908,7 @@ namespace ProfilPilot
             };
             _settings.OpenLogs = () =>
             {
-                try { Directory.CreateDirectory(Settings.LogFolder); } catch { }
+                try { SafeFile.CreateFolder(Settings.LogFolder); } catch { }
                 Shell.OpenFolder(Settings.LogFolder);
             };
             _settings.OpenErrorLog = () =>

@@ -148,9 +148,32 @@ namespace ProfilPilot
             Application.ThreadException += (s, e) => ShowCrash(e.Exception);
             AppDomain.CurrentDomain.UnhandledException += (s, e) => ShowCrash(e.ExceptionObject as Exception);
 
+            if (!CheckSettings(ref settings)) return 0;
             Application.Run(new MainForm(settings, usmtSid));
             GC.KeepAlive(_instance);
             return 0;
+        }
+
+        /// <summary>
+        /// Einstellungen vorhanden, aber nicht lesbar: fragen. Ohne ausdrückliches „Neu beginnen“ wird die Datei bis zum Neustart
+        /// nicht geschrieben. Rückgabe: false = beenden.
+        /// </summary>
+        private static bool CheckSettings(ref Settings settings)
+        {
+            string problem = Settings.Problem;
+            if (problem == null) return true;
+            var answer = MessageBox.Choose(null, L.F("Die Einstellungen können nicht geladen werden.\r\n{0}\r\n\r\n{1}\r\n\r\n„Ohne Speichern weiter“: Die Datei bleibt unverändert und wird bis zum Neustart nicht geschrieben. Es gelten Standardwerte, automatische Updates laufen nicht.\r\n„Neu beginnen“: Profil Pilot fängt mit Standardwerten an, die alte Datei bleibt als Kopie im selben Ordner.", problem, Settings.FilePath),
+                MessageBoxIcon.Warning, L.T("Neu beginnen"), L.T("Ohne Speichern weiter"), L.T("Beenden"), MessageBoxDefaultButton.Button2);
+            if (answer == DialogResult.Cancel) return false;
+            if (answer == DialogResult.Yes)
+            {
+                try { settings = Settings.StartOver(); }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(L.F("Die alte Datei konnte nicht umbenannt werden: {0}", ex.Message), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+            return true;
         }
 
         /// <summary>Unerwarteter Fehler: Details nach Fehler.log schreiben und kurz melden.</summary>

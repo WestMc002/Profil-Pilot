@@ -133,53 +133,29 @@ namespace ProfilPilot
         public const string StockFile = "Profil Pilot Bestand.txt";
 
         /// <summary>
-        /// Datei im Speicherort schreiben, ohne einer Umleitung zu folgen: erst vollständig unter einem neuen, zufälligen
-        /// Namen anlegen (CreateNew), dann die vorhandene Datei in einem Schritt ersetzen. Ist der Eintrag eine Verknüpfung,
-        /// wird abgebrochen.
+        /// Datei im Speicherort schreiben, ohne einer Umleitung zu folgen: vollständig unter einem neuen, zufälligen Namen
+        /// anlegen, exklusiv offen halten und über denselben Handle in einem Schritt ersetzen (SafeFile). Ist der Eintrag eine
+        /// Verknüpfung, wird abgebrochen.
         /// </summary>
         public static void WriteNew(string path, byte[] data)
         {
             if (Paths.IsLink(path)) throw new MsgException(Msg.Both("„{0}“ ist eine Verknüpfung.", path));
-            string tmp = path + "." + Guid.NewGuid().ToString("N") + ".neu";
-            try
-            {
-                using (var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
-                {
-                    fs.Write(data, 0, data.Length);
-                    fs.Flush(true);
-                }
-                if (File.Exists(path)) File.Replace(tmp, path, null);
-                else File.Move(tmp, path);
-                tmp = null;
-            }
-            finally { if (tmp != null) try { File.Delete(tmp); } catch { } }
+            SafeFile.WriteBytes(path, data);
         }
 
         /// <summary>
-        /// Datei im Speicherort zum ersten Mal anlegen: vollständig unter einem zufälligen Namen schreiben (CreateNew), dann
-        /// umbenennen. File.Move scheitert, wenn das Ziel inzwischen existiert – eine fremde gleichnamige Datei wird so nie
-        /// ersetzt, der Vorgang bricht ab und lässt sie unverändert.
+        /// Datei im Speicherort zum ersten Mal anlegen: wie WriteNew, aber ohne Ersetzen. Existiert das Ziel inzwischen, scheitert
+        /// das Umbenennen – eine fremde gleichnamige Datei wird so nie ersetzt, der Vorgang bricht ab und lässt sie unverändert.
         /// </summary>
         public static void CreateExclusive(string path, byte[] data)
         {
             if (File.Exists(path) || Directory.Exists(path)) throw new MsgException(Msg.Both("{0} ist inzwischen vorhanden – nichts überschrieben, Vorgang abgebrochen.", path));
-            string tmp = path + "." + Guid.NewGuid().ToString("N") + ".neu";
-            try
+            try { SafeFile.WriteBytes(path, data, false); }
+            catch (IOException)
             {
-                using (var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
-                {
-                    fs.Write(data, 0, data.Length);
-                    fs.Flush(true);
-                }
-                try { File.Move(tmp, path); }
-                catch (IOException)
-                {
-                    if (File.Exists(path) || Directory.Exists(path)) throw new MsgException(Msg.Both("{0} ist inzwischen vorhanden – nichts überschrieben, Vorgang abgebrochen.", path));
-                    throw;
-                }
-                tmp = null;
+                if (File.Exists(path) || Directory.Exists(path)) throw new MsgException(Msg.Both("{0} ist inzwischen vorhanden – nichts überschrieben, Vorgang abgebrochen.", path));
+                throw;
             }
-            finally { if (tmp != null) try { File.Delete(tmp); } catch { } }
         }
 
         public const string LogFolder = "Protokolle";

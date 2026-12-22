@@ -76,7 +76,8 @@ namespace ProfilPilot
             catch (OperationCanceledException)
             {
                 m.Complete = false;
-                try { m.Save(folder); } catch { }
+                try { m.Save(folder); }
+                catch (Exception ex) { job.Warn(Msg.Both("Angaben zur Sicherung nicht gespeichert: {0}", ex.Message)); }
                 throw;
             }
             m.Save(folder);
@@ -279,7 +280,7 @@ namespace ProfilPilot
         private static void WriteText(string path, string text)
         {
             Directory.CreateDirectory(LongPath.L(Path.GetDirectoryName(path)));
-            File.WriteAllText(LongPath.L(path), text, new UTF8Encoding(false));
+            SafeFile.WriteText(LongPath.L(path), text, new UTF8Encoding(false));
         }
 
         private static Msg Summary(CopyResult r)
@@ -656,7 +657,7 @@ namespace ProfilPilot
             var sb = new StringBuilder(SetHeader + "\r\n");
             foreach (string name in names)
                 sb.Append(present.Contains(name, StringComparer.OrdinalIgnoreCase) ? '+' : '-').Append(name).Append("\r\n");
-            try { File.WriteAllText(LongPath.L(Path.Combine(dir, SetFile)), sb.ToString(), new UTF8Encoding(false)); }
+            try { SafeFile.WriteText(LongPath.L(Path.Combine(dir, SetFile)), sb.ToString(), new UTF8Encoding(false)); }
             catch (Exception ex) { job.Error(Msg.Both("Dateiliste nicht geschrieben – dieser Eintrag lässt sich nicht wiederherstellen: {0}", Msg.Of(ex))); }
         }
 
@@ -854,9 +855,8 @@ namespace ProfilPilot
             string local = null;
             try
             {
-                Directory.CreateDirectory(Settings.LogFolder);
                 local = Path.Combine(Settings.LogFolder, Path.GetFileNameWithoutExtension(fileName) + " " + DateTime.Now.ToString("yyyy-MM-dd HHmmss") + ".txt");
-                File.WriteAllText(local, text, new UTF8Encoding(true));
+                SafeFile.WriteText(local, text, new UTF8Encoding(true), true, true);
             }
             catch { local = null; }
             string folder = job.Folder;
@@ -865,7 +865,7 @@ namespace ProfilPilot
                 try
                 {
                     string p = Path.Combine(folder, fileName);
-                    File.AppendAllText(LongPath.L(p), text + "\r\n", new UTF8Encoding(true));
+                    SafeFile.Append(LongPath.L(p), text + "\r\n", check: false); // Sicherungsordner, auch im Netzwerk
                     return p;
                 }
                 catch { }

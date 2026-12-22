@@ -477,7 +477,43 @@ namespace ProfilPilot
             if (!on) _removeExtra.Enabled = ExtraPaths().Count > 0;
         }
 
+        private bool _starting; // Prüfungen vor dem Start laufen: kein zweiter Start
+
         private async Task StartAsync()
+        {
+            if (_starting) return;
+            _starting = true;
+            try { await StartCoreAsync(); }
+            finally { _starting = false; }
+        }
+
+        /// <summary>
+        /// Sperrt ein laufendes Outlook etwas von der Auswahl? Ja bei Outlook-Datendateien und Autovervollständigung, bei Ordnern
+        /// nur, wenn wirklich eine .pst darin liegt. Dauert die Suche länger als 5 Sekunden (z. B. im Netzwerk), im Zweifel ja.
+        /// </summary>
+        private async Task<bool> UsesOutlookAsync(List<Item> selected)
+        {
+            if (selected.Any(i => i.Kind == ItemKind.Pst || i.Kind == ItemKind.Autocomplete)) return true;
+            var folders = selected.Where(i => i.Kind == ItemKind.Folder && !string.IsNullOrEmpty(i.Source)).ToList();
+            if (folders.Count == 0) return false;
+            var filter = CurrentFilter();
+            var cts = new CancellationTokenSource(); // nicht freigeben: Die Suche kann nach der Wartezeit noch kurz laufen
+            var search = Task.Run(() =>
+            {
+                try { return folders.Any(i => Copier.Contains(i.Source, ".pst", i.Nested, cts.Token, filter)); }
+                catch (OperationCanceledException) { return true; }
+            });
+            UseWaitCursor = true;
+            try
+            {
+                if (await Task.WhenAny(search, Task.Delay(5000)) == search) return await search;
+                cts.Cancel();
+                return true;
+            }
+            finally { UseWaitCursor = false; }
+        }
+
+        private async Task StartCoreAsync()
         {
             if (Main.Busy) return;
             var form = FindForm();
@@ -539,8 +575,9 @@ namespace ProfilPilot
             long need = selected.Sum(i => i.Bytes), free = Paths.FreeSpace(target);
             if (free >= 0 && need > free && MessageBox.Show(form, L.F("Im Ziel sind nur {0} frei, gebraucht werden ca. {1}.\r\n\r\nTrotzdem beginnen?", Paths.Size(free), Paths.Size(need)),
                 Ui.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-            if (selected.Any(i => i.Kind == ItemKind.Folder || i.Kind == ItemKind.Pst || i.Kind == ItemKind.Autocomplete) &&
-                !AskClose("outlook", "Outlook", L.T("Outlook-Datendateien (.pst) und offene Office-Dokumente lassen sich so nicht sichern."))) return;
+            if (Browsers.Running("outlook") && await UsesOutlookAsync(selected) &&
+                !AskClose("outlook", "Outlook", L.T("Outlook-Dateien (z. B. Datendateien .pst) lassen sich so nicht vollständig sichern."))) return;
+            if (Main.Busy || IsDisposed) return; // während der Suche kann z. B. ein Update begonnen haben
             var ff = selected.FirstOrDefault(i => i.Kind == ItemKind.Firefox);
             if (ff != null && !AskClose(ff.Process, "Firefox", L.T("Die Lesezeichen sind erst nach dem Beenden vollständig gespeichert."))) return;
             foreach (var f in selected.Where(i => i.Kind == ItemKind.Files && !string.IsNullOrEmpty(i.Process)))

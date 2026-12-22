@@ -165,6 +165,8 @@ namespace ProfilPilot
                 list.Add(b);
             }
             ModernButton.SameWidth(list.ToArray()); // 120 × 36, alle gleich breit (ab 1.36)
+            // lange Beschriftungen: Fenster so breit, dass alle Knöpfe Platz haben
+            W = Math.Max(W, 2 * pad + list.Count * list[0].Width + (list.Count - 1) * S(10));
             int x = W - pad;
             for (int i = list.Count - 1; i >= 0; i--)
             {

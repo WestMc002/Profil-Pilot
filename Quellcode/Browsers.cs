@@ -298,7 +298,7 @@ namespace ProfilPilot
             int count = 0;
             Walk(Load(jsonPath), sb, ref count);
             sb.Append("</DL><p>\r\n");
-            File.WriteAllText(LongPath.L(htmlPath), sb.ToString(), new UTF8Encoding(false));
+            SafeFile.WriteText(LongPath.L(htmlPath), sb.ToString(), new UTF8Encoding(false));
             return count;
         }
 
