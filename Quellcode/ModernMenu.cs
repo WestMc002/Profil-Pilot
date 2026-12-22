@@ -358,6 +358,7 @@ namespace ProfilPilot
         public const char Checklist = '\uE9D5';
         public const char Cloud = '\uE753';
         public const char ResetSize = '\uE73F'; // BackToWindow
+        public const char Undo = '\uE7A7';        // Wiederherstellen und Standard (Rückgängig)
 
         internal static string IconFont()
         {

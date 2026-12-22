@@ -68,7 +68,7 @@ namespace ProfilPilot
             _selectNone = new ModernButton(L.T("Alle abwählen"), MenuHelper.ClearSelection, false, k) { Margin = Padding.Empty, HeightUnits = 32 };
             _selectNone.UpdateSize();
             _selectNone.Click += (s, e) => { foreach (var row in Rows) row.Checked = false; UpdateOneDrive(); };
-            _selectDefault = new ModernButton(L.T("Standard"), MenuHelper.Refresh, false, k) { Margin = Padding.Empty, HeightUnits = 32 };
+            _selectDefault = new ModernButton(L.T("Standard"), MenuHelper.Undo, false, k) { Margin = Padding.Empty, HeightUnits = 32 };
             _selectDefault.UpdateSize();
             _selectDefault.Click += (s, e) => { foreach (var row in Rows) row.Checked = true; UpdateOneDrive(); };
             _list = BuildRows(_items);
@@ -145,7 +145,8 @@ namespace ProfilPilot
             // ---------- Ziel ----------
             _target = new ModernTextBox(k) { Text = main.Prefs.LastTarget ?? "" };
             _target.Box.TextChanged += (s, e) => { _infoTimer.Stop(); _infoTimer.Start(); };
-            _pick = new ModernButton(L.T("Auswählen …"), MenuHelper.Folder, false, k) { Margin = Padding.Empty, HeightUnits = 32 };
+            _pick = new ModernButton("", MenuHelper.Folder, false, k) { Margin = Padding.Empty, HeightUnits = 32 }; // Symbolknopf in Feldhöhe
+            Tip.SetToolTip(_pick, L.T("Durchsuchen …"));
             _pick.UpdateSize();
             _pick.Click += (s, e) =>
             {
@@ -507,7 +508,7 @@ namespace ProfilPilot
             }
             catch
             {
-                MessageBox.Show(form, L.T("Der Zielordner ist ungültig. Bitte einen vollständigen Pfad angeben oder „Auswählen …“ benutzen."), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(form, L.T("Der Zielordner ist ungültig. Bitte einen vollständigen Pfad angeben oder „Durchsuchen …“ benutzen."), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             if (!Directory.Exists(target))

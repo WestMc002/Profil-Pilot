@@ -40,7 +40,8 @@ namespace ProfilPilot
             _source = new ModernTextBox(k);
             _source.Box.TextChanged += (s, e) => { _loadTimer.Stop(); _loadTimer.Start(); };
             _loadTimer.Tick += (s, e) => { _loadTimer.Stop(); LoadSource(_source.Text.Trim(), false); };
-            _pick = new ModernButton(L.T("Auswählen …"), MenuHelper.Folder, false, k) { Margin = Padding.Empty, HeightUnits = 32 };
+            _pick = new ModernButton("", MenuHelper.Folder, false, k) { Margin = Padding.Empty, HeightUnits = 32 }; // Symbolknopf in Feldhöhe
+            Tip.SetToolTip(_pick, L.T("Durchsuchen …"));
             _pick.UpdateSize();
             _pick.Click += (s, e) =>
             {

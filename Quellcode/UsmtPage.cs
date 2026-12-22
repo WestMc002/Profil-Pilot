@@ -314,7 +314,8 @@ namespace ProfilPilot
 
         private ModernButton PickButton(ModernTextBox box, string title)
         {
-            var b = new ModernButton(L.T("Auswählen …"), MenuHelper.Folder, false, k) { Margin = Padding.Empty, HeightUnits = 32 };
+            var b = new ModernButton("", MenuHelper.Folder, false, k) { Margin = Padding.Empty, HeightUnits = 32 }; // Symbolknopf in Feldhöhe
+            _tip.SetToolTip(b, L.T("Durchsuchen …"));
             b.UpdateSize();
             b.Click += (s, e) =>
             {
