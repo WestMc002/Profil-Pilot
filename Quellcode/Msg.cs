@@ -22,6 +22,8 @@ namespace ProfilPilot
     {
         public readonly string De;
         public readonly string Ui;
+        /// <summary>Meldung bedeutet „Zugriff verweigert“ (Windows-Fehler 5), gesetzt von Paths.LockDir.</summary>
+        public bool Denied;
 
         public Msg(string de, string ui)
         {

@@ -62,7 +62,8 @@ Sticky Notes and File Explorer Quick access
 Additional folders: your own folders (e.g. C:\Data) can be added on the
   “Back up” page. If they are inside the profile, they go to the same place in
   the new profile. On restore they are never preselected; the targets are shown
-  again for confirmation before the start. Folders in AppData, hidden dot
+  again for confirmation before the start. If two targets overlap, the restore does
+  not start and names both. Folders in AppData, hidden dot
   folders, system folders and drive roots are blocked as targets.
 
 Exclusions: file patterns (e.g. *.iso; *.tmp) and a maximum size per file.
@@ -111,6 +112,8 @@ Each run writes a log to the backup folder (“Protokoll Sichern.txt” or
 In addition there is a migration report as an HTML file (“Umzugsbericht
 Sichern.html” or “Umzugsbericht Wiederherstellen.html”): what was transferred,
 notes, errors and what is still to do – for printing or for the customer.
+Files and folders the account cannot access are listed there together under
+“Access denied”, as well as at the end of the log.
 
 If the backup target is not encrypted with BitLocker, Profil Pilot points this
 out (e.g. for a USB stick).
@@ -124,6 +127,7 @@ Technical details
 -----------------
 
 - Copy mode runs without administrator rights, as the signed-in user
+  (exception: accounts without normal rights, see “Complete profile”)
 - Long paths (over 260 characters) are supported
 - Each file is first written completely under a random name
   (“~… .profilpilot-teil”) and only then replaces the existing file. If
@@ -227,15 +231,22 @@ Windows version; Profil Pilot detects this before the start and reports it.
 USMT start errors (e.g. 0xC0000139: Windows function missing) are shown with a
 note on the cause.
 
-USMT only runs on Windows 10 and 11, not on Windows Server. There, “Back up
-profile”, “Set scope …” and “Restore profile” are disabled. The normal backup
-(pages “Back up” and “Restore”) also works on a server if Profil Pilot runs
-without administrator rights.
+USMT only runs on Windows 10 and 11, not on Windows Server. A notice is
+shown there instead of the USMT steps; the normal backup (pages “Back up” and
+“Restore”) also works on a server.
 
 USMT needs administrator rights. “Restart as administrator” restarts Profil
 Pilot; Windows asks for consent or for an administrator account. With
 administrator rights, Profil Pilot only shows this page: Back up, Restore and
 “Before the move” (starts browsers) only work in the normally started program.
+Exception: if the account has no normal rights (built-in “Administrator” account,
+e.g. on Windows Server, or User Account Control turned off), all pages are
+available and run with administrator rights. Profil Pilot then does not start
+browsers itself but shows the address for copying. When restoring, it then only
+writes to your own profile; if e.g. “Documents” is on another drive, it asks
+first. For additional folders from the backup that were outside the profile (e.g.
+C:\Data), you choose the target yourself with “Choose target …”; without this
+choice they are not restored.
 
 Which USMT folder is used: if there are several (next to Profil Pilot and an
 installed ADK), Profil Pilot first takes a folder that is protected throughout,
@@ -264,12 +275,16 @@ changes are lost), “Continue without closing” and “Cancel”.
 game libraries or data drives; the backup then becomes much larger than the
 profile. When off, Profil Pilot excludes all other local drives (the profile
 and data on the system drive are backed up). For a domain change on the same
-PC, the other drives stay as they are anyway.
+PC, the other drives stay as they are anyway. When on and without hard links, the
+storage location must be on a different drive than Windows because the size cannot
+be predicted.
 
 For another PC: leave hard links off and choose an external drive as the
 storage location. Then:
   - Profil Pilot checks beforehand whether there is enough free space; on the
-    system drive it only backs up if at least 10 GB remain free afterwards,
+    system drive it only backs up if at least 10 GB remain free afterwards, and
+    it stops the backup as soon as this limit is reached while running or the free
+    space cannot be measured several times in a row,
   - Profil Pilot deletes a half-finished backup again if USMT fails or is
     cancelled – only in a protected folder it created itself, only the files of
     this run and only once ScanState has verifiably ended; on media without

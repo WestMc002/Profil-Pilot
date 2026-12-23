@@ -46,6 +46,13 @@ namespace ProfilPilot
         /// <summary>Server, mit denen sich Netzlaufwerke und Drucker verbinden dürfen (vor dem Start bestätigt); null = keine.</summary>
         public HashSet<string> Servers;
 
+        /// <summary>Mit Administratorrechten: Zielordner außerhalb des Profils, die der Benutzer gewählt bzw. vor dem Start bestätigt hat; null = keine.</summary>
+        public HashSet<string> Targets;
+        /// <summary>Wiederherstellen: Ziele, die sich überschneiden; dann wurde nichts geschrieben. null = keine.</summary>
+        public List<Msg> Conflicts;
+        /// <summary>Wiederherstellen: Alle Prüfungen sind vorbei, ab hier wird geschrieben.</summary>
+        public volatile bool Writing;
+
         public readonly ConcurrentQueue<string> Lines = new ConcurrentQueue<string>();
         /// <summary>Ergebnis je Eintrag für den Umzugsbericht (nur vom Arbeits-Thread geschrieben, gelesen nach dem Ende).</summary>
         public readonly List<ReportEntry> Entries = new List<ReportEntry>();
@@ -107,6 +114,25 @@ namespace ProfilPilot
         {
             Warn(Msg.Raw(line));
         }
+
+        public const int MaxDenied = 500;
+        private readonly List<string> _denied = new List<string>();
+        private int _deniedCount;
+
+        /// <summary>Datei oder Ordner ohne Zugriffsrecht merken (zusätzlich zum Fehler) – für die Zusammenfassung am Ende.</summary>
+        public void Denied(string path)
+        {
+            lock (_lock)
+            {
+                _deniedCount++;
+                if (_denied.Count < MaxDenied) _denied.Add(Clean(path));
+            }
+        }
+
+        public int DeniedCount { get { lock (_lock) return _deniedCount; } }
+
+        /// <summary>Die ersten MaxDenied Pfade ohne Zugriffsrecht.</summary>
+        public List<string> DeniedList() { lock (_lock) return new List<string>(_denied); }
 
         public void Entry(string name, string status, string text)
         {

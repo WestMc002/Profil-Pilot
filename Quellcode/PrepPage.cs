@@ -63,9 +63,17 @@ namespace ProfilPilot
             {
                 Text = text + L.T("\r\n\r\nDie Exportdatei ist nicht verschlüsselt: nach dem Import löschen und nicht in der Sicherung liegen lassen. Einfacher, wenn vorhanden: im Browser mit dem Google- bzw. Microsoft-Konto anmelden und synchronisieren.")
             };
-            var button = new ModernButton(L.T("Kennwortseite öffnen"), MenuHelper.Key, false, k) { Margin = Padding.Empty, HeightUnits = 32 };
+            bool copy = Usmt.IsElevated; // Browser nie mit Administratorrechten starten (Pfad aus HKCU): Adresse zum Einfügen anbieten
+            if (copy) info.Text += L.F("\r\n\r\nProfil Pilot läuft mit Administratorrechten und startet den Browser deshalb nicht selbst. Bitte {0} öffnen und diese Adresse eingeben: {1}", name, url);
+            var button = new ModernButton(copy ? L.T("Adresse kopieren") : L.T("Kennwortseite öffnen"), copy ? MenuHelper.Copy : MenuHelper.Key, false, k) { Margin = Padding.Empty, HeightUnits = 32 };
             button.Click += (s, e) =>
             {
+                if (copy)
+                {
+                    try { Clipboard.SetText(url); }
+                    catch (Exception ex) { MessageBox.Show(_main, L.F("Die Adresse konnte nicht kopiert werden.\r\n\r\n{0}", ex.Message), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                    return;
+                }
                 if (!Browsers.Open(exe, url))
                     MessageBox.Show(_main, L.F("{0} konnte nicht gestartet werden.", name), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             };

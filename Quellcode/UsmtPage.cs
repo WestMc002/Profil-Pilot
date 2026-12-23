@@ -58,12 +58,30 @@ namespace ProfilPilot
             // ---------- Windows Server ----------
             if (_server)
             {
+                // auffälliger Hinweis (ab 1.42) mit Weg zur normalen Sicherung; die USMT-Schritte sind darunter ausgeblendet
+                bool blocked = main.ElevatedMode;
                 var serverInfo = new WrapLabel
                 {
-                    Text = L.T("USMT läuft nicht auf Windows Server. Sichern und Wiederherstellen sind auf dieser Seite deshalb gesperrt.\r\n\r\nDie Seiten „Sichern“ und „Wiederherstellen“ funktionieren auch hier, wenn Profil Pilot ohne Administratorrechte läuft.")
+                    Text = blocked
+                        ? L.T("Sichern und Wiederherstellen mit USMT sind hier nicht möglich. Profil Pilot läuft gerade mit Administratorrechten: Bitte beenden und normal starten, dann gehen die Seiten „Sichern“ und „Wiederherstellen“.")
+                        : L.T("Sichern und Wiederherstellen mit USMT sind hier nicht möglich. Bitte stattdessen die Seiten „Sichern“ und „Wiederherstellen“ verwenden.")
                 };
-                var server = AddCard("Windows Server", (x, y, w) => { serverInfo.Location = new Point(x, y); return y + serverInfo.Fit(w); });
+                var toBackup = Button(L.T("Zur normalen Sicherung"), MenuHelper.Upload, true);
+                toBackup.Visible = !blocked;
+                toBackup.Click += (s, e) => _main.ShowBackup();
+                var server = AddCard(L.T("USMT läuft nicht auf Windows Server"), (x, y, w) =>
+                {
+                    serverInfo.Location = new Point(x, y);
+                    y += serverInfo.Fit(w);
+                    if (blocked) return y;
+                    y += S(12);
+                    toBackup.Location = new Point(x, y);
+                    return y + toBackup.Height;
+                });
+                server.Notice = true;
+                server.TitleSize = 11.5f;
                 server.Controls.Add(serverInfo);
+                server.Controls.Add(toBackup);
             }
 
             // ---------- USMT ----------
@@ -110,7 +128,6 @@ namespace ProfilPilot
             {
                 Text = _elevated
                     ? L.F("Profil Pilot läuft mit Administratorrechten als {0}.", CurrentUser.Name)
-                    : _server ? L.T("Profil Pilot läuft mit normalen Rechten.")
                     : L.T("USMT braucht Administratorrechte. Profil Pilot startet dafür neu; Windows fragt nach der Zustimmung bzw. nach einem Administratorkonto.")
             };
             _elevate = Button(L.T("Als Administrator neu starten"), MenuHelper.Shield, true);
@@ -127,6 +144,7 @@ namespace ProfilPilot
             });
             admin.Controls.Add(_adminInfo);
             admin.Controls.Add(_elevate);
+            admin.Visible = !_server;
 
             // ---------- 1. Sichern ----------
             var lProfile = MakeLabel(L.T("Profil"), true);
@@ -189,6 +207,7 @@ namespace ProfilPilot
             });
             scan.Controls.AddRange(new Control[] { lProfile, _profileSelect, lScanStore, _scanStore, _scanPick, _hardlink, _otherDrives, _encrypt, _lPassword, _password,
                 _lPassword2, _password2, _scanInfo, _scanStart, _scope });
+            scan.Visible = !_server;
 
             // ---------- 2. Wiederherstellen ----------
             var lLoadStore = MakeLabel(L.T("Speicherort"), true);
@@ -236,6 +255,7 @@ namespace ProfilPilot
                 return y + _loadStart.Height;
             });
             load.Controls.AddRange(new Control[] { lLoadStore, _loadStore, _loadPick, lOld, _oldAccount, lNew, _newAccount, _check, _lLoadPassword, _loadPassword, _loadInfo, _loadStart });
+            load.Visible = !_server;
 
             // ---------- 3. Aufräumen ----------
             _cleanInfo = new WrapLabel
@@ -254,6 +274,7 @@ namespace ProfilPilot
             });
             clean.Controls.Add(_cleanInfo);
             clean.Controls.Add(_clean);
+            clean.Visible = !_server;
 
             // ---------- Ablauf ----------
             _run = new RunView(k);
@@ -303,7 +324,7 @@ namespace ProfilPilot
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
-            if (Visible && !_profilesLoaded) LoadProfiles();
+            if (Visible && !_profilesLoaded && !_server) LoadProfiles();
         }
 
         private async void LoadProfiles()
@@ -416,6 +437,11 @@ namespace ProfilPilot
                 if (_hardlink.Checked && store.Length > 0 && !sameDrive)
                 {
                     text = L.F("Hardlinks gehen nur auf dem Laufwerk des Profils ({0}). Bitte dort einen Ordner wählen oder Hardlinks ausschalten.", profileRoot.TrimEnd('\\'));
+                    color = Ui.Red;
+                }
+                else if (!_hardlink.Checked && _otherDrives != null && _otherDrives.Checked && store.Length > 0 && OnSystemDrive(store))
+                {
+                    text = L.T("Mit „Andere Laufwerke einbeziehen“ muss der Speicherort auf einem anderen Laufwerk als Windows liegen (z. B. externe Festplatte), weil die Größe nicht vorhersehbar ist.");
                     color = Ui.Red;
                 }
                 else if (_hardlink.Checked)
@@ -987,9 +1013,20 @@ namespace ProfilPilot
         /// <summary>
         /// Größe des Profils grob ermitteln und mit dem freien Platz am Speicherort vergleichen (ohne Hardlinks). Auf dem
         /// Systemlaufwerk wird nicht gesichert, wenn danach weniger als SystemReserve frei bliebe; sonst Rückfrage.
+        /// USMT nimmt mehr mit als das Profil (Daten auf dem Systemlaufwerk, auf Wunsch andere Laufwerke); vorher verlässlich
+        /// schätzen lässt sich das nicht. Deshalb ab 1.42: „Andere Laufwerke“ nie auf das Systemlaufwerk sichern, und während
+        /// ScanState läuft, überwacht SystemSpaceGuard die Reserve.
         /// </summary>
         private bool EnoughSpace(string profilePath, string store, bool otherDrives, Job job)
         {
+            string root = SafeRoot(store);
+            bool systemDrive = OnSystemDrive(store);
+            if (otherDrives && systemDrive)
+            {
+                job.Error(Msg.Both("„Andere Laufwerke einbeziehen“ geht nicht mit einem Speicherort auf dem Systemlaufwerk: Die Größe ist nicht vorhersehbar, Windows könnte der Platz ausgehen."));
+                Invoke(new Action(() => MessageBox.Show(FindForm(), L.T("Andere Laufwerke sind einbezogen: Wie groß die Sicherung wird, lässt sich vorher nicht verlässlich sagen. Auf dem Systemlaufwerk könnte Windows der Platz ausgehen – Profil Pilot sichert so nicht.\r\n\r\nBitte einen Speicherort auf einem anderen Laufwerk wählen (z. B. eine externe Festplatte) oder „Andere Laufwerke einbeziehen“ ausschalten."), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning)));
+                return false;
+            }
             job.Phase = L.T("Größe des Profils ermitteln");
             long bytes;
             int files, cloud;
@@ -998,10 +1035,13 @@ namespace ProfilPilot
             job.Log(Msg.Both("Profil: etwa {0} in {1} Dateien; frei am Speicherort: {2}.", Paths.Size(bytes), files, free >= 0 ? Msg.Raw(Paths.Size(free)) : Msg.Both("unbekannt")));
             if (otherDrives)
                 job.Warn(Msg.Both("Andere Laufwerke sind einbezogen: Die Sicherung kann deutlich größer werden als das Profil (z. B. Spiele- oder Datenlaufwerke). Der freie Platz wird nur gegen die Größe des Profils geprüft."));
-            if (free < 0) return true;
-            string root = SafeRoot(store);
+            if (free < 0)
+            {
+                if (!systemDrive) return true;
+                job.Error(Msg.Both("Der freie Platz auf dem Systemlaufwerk ist nicht ermittelbar."));
+                return false;
+            }
             bool sameDrive = string.Equals(root, Path.GetPathRoot(profilePath), StringComparison.OrdinalIgnoreCase);
-            bool systemDrive = string.Equals(root, Path.GetPathRoot(Environment.SystemDirectory), StringComparison.OrdinalIgnoreCase);
             string hint = sameDrive
                 ? L.T("„Hardlinks verwenden“ einschalten (braucht kaum Platz, nur auf demselben PC) oder einen Speicherort auf einem anderen Laufwerk wählen")
                 : L.T("einen Speicherort mit mehr Platz wählen");
@@ -1019,6 +1059,48 @@ namespace ProfilPilot
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2)));
             if (answer == DialogResult.Yes) { job.Warn(Msg.Both("Wenig Platz am Speicherort – trotzdem gesichert.")); return true; }
             return false;
+        }
+
+        private static bool OnSystemDrive(string store)
+        {
+            return string.Equals(SafeRoot(store), Path.GetPathRoot(Environment.SystemDirectory), StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>So viele Messungen des freien Platzes dürfen nacheinander scheitern (alle 500 ms, also rund 5 Sekunden).</summary>
+        private const int MaxSpaceFailures = 10;
+
+        /// <summary>
+        /// Überwachung, während ScanState auf das Systemlaufwerk sichert (guard für Usmt.Run): liefert den Grund zum Beenden, sobald
+        /// die Reserve unterschritten ist oder sich der freie Platz mehrmals nacheinander nicht messen lässt, sonst null. Eine
+        /// gelungene Messung setzt den Zähler zurück; Beginn und Ende einer Störung stehen im Protokoll.
+        /// </summary>
+        private static Func<Msg> SystemSpaceGuard(string store, Job job)
+        {
+            int failures = 0;
+            return () =>
+            {
+                long free = Paths.FreeSpace(store);
+                if (free < 0)
+                {
+                    failures++;
+                    if (failures == 1) job.Warn(Msg.Both("Der freie Platz auf dem Systemlaufwerk ließ sich nicht messen – neuer Versuch."));
+                    if (failures < MaxSpaceFailures) return null;
+                    return Msg.Both("Sicherung beendet: Der freie Platz auf dem Systemlaufwerk ließ sich {0}-mal nacheinander nicht messen. Ohne Messung könnte Windows der Platz ausgehen.", failures);
+                }
+                if (failures > 0)
+                {
+                    job.Log(Msg.Both("Freier Platz auf dem Systemlaufwerk wieder messbar: {0}.", Paths.Size(free)));
+                    failures = 0;
+                }
+                return SystemSpaceProblem(free);
+            };
+        }
+
+        /// <summary>Grund zum Beenden, wenn auf dem Systemlaufwerk weniger als die Reserve frei ist, sonst null.</summary>
+        private static Msg SystemSpaceProblem(long free)
+        {
+            if (free >= SystemReserve) return null;
+            return Msg.Both("Sicherung beendet: Auf dem Systemlaufwerk sind nur noch {0} frei, mindestens {1} müssen für Windows bleiben. USMT sichert mehr als nur das Profil. Bitte einen Speicherort auf einem anderen Laufwerk wählen.", Paths.Size(free), Paths.Size(SystemReserve));
         }
 
         private async Task ScanAsync()
@@ -1176,7 +1258,14 @@ namespace ProfilPilot
                     job.Phase = "ScanState";
                     removeOnFailure = created && !hardlink; // ab hier kann eine große, halbfertige Sicherung entstehen
                     int code;
-                    try { code = Usmt.Run(work, "scanstate.exe", args, Path.Combine(work, "ScanState-Fortschritt.log"), job); }
+                    Func<Msg> guard = null; // Hardlinks brauchen kaum Platz
+                    if (!hardlink && OnSystemDrive(store)) guard = SystemSpaceGuard(store, job);
+                    try { code = Usmt.Run(work, "scanstate.exe", args, Path.Combine(work, "ScanState-Fortschritt.log"), job, guard); }
+                    catch (MsgException)
+                    {
+                        if (!removeOnFailure) job.Warn(Msg.Both("Die unvollständige Sicherung in {0} belegt weiter Platz. Bitte mit „Speicher löschen“ oder von Hand entfernen.", store));
+                        throw;
+                    }
                     catch (UsmtStillRunningException)
                     {
                         // Ende von ScanState nicht bestätigt: Speicher und Arbeitsordner bleiben für eine spätere Bereinigung stehen

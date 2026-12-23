@@ -174,6 +174,22 @@ namespace ProfilPilot
             }
         }
 
+        private static bool? _copyBlocked;
+
+        /// <summary>
+        /// Kopiermodus („Sichern“, „Wiederherstellen“, „Vor dem Umzug“) gesperrt? Mit Administratorrechten ja, außer das Konto hat
+        /// nachweislich keine normalen Rechte (ab 1.42: eingebauter „Administrator“ oder Benutzerkontensteuerung aus; dann ist
+        /// ein normaler Start gar nicht möglich). Einmal je Programmlauf ermittelt, damit Fenster und Ablauf dasselbe sehen.
+        /// </summary>
+        public static bool CopyBlocked
+        {
+            get
+            {
+                if (_copyBlocked == null) _copyBlocked = IsElevated && !UpdateCheck.AlwaysElevated;
+                return _copyBlocked.Value;
+            }
+        }
+
         private static bool? _isServer;
 
         /// <summary>
@@ -1041,8 +1057,10 @@ namespace ProfilPilot
         /// <summary>
         /// USMT-Programm starten, Ausgabe ins Protokoll, Fortschritt aus der Fortschrittsdatei lesen. Abbruch beendet genau
         /// diesen Prozess (über das gehaltene Process-Objekt). Ergebnis: Rückgabewert.
+        /// guard (optional) wird alle 500 ms gefragt; nennt er einen Grund, wird der Prozess wie bei einem Abbruch beendet und
+        /// der Grund als Fehler gemeldet (MsgException).
         /// </summary>
-        public static int Run(string work, string exe, string args, string progressFile, Job job)
+        public static int Run(string work, string exe, string args, string progressFile, Job job, Func<Msg> guard = null)
         {
             Encoding oem;
             try { oem = Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage); }
@@ -1080,7 +1098,8 @@ namespace ProfilPilot
                     while (!p.WaitForExit(500))
                     {
                         ReadProgress(progressFile, job);
-                        if (job.Token.IsCancellationRequested)
+                        Msg stop = guard == null ? null : guard();
+                        if (job.Token.IsCancellationRequested || stop != null)
                         {
                             job.Log(Msg.Both("{0} wird beendet …", exe));
                             // Ende bestätigen: Erst dann darf der Aufrufer den Speicher aufräumen
@@ -1095,6 +1114,7 @@ namespace ProfilPilot
                                 throw new UsmtStillRunningException(exe);
                             }
                             RemoveRunMarker(work);
+                            if (stop != null) throw new MsgException(stop);
                             throw new OperationCanceledException();
                         }
                     }

@@ -61,7 +61,8 @@ Kurznotizen (Sticky Notes) und Schnellzugriff des Explorers
 Weitere Ordner: eigene Ordner (z. B. C:\Daten) lassen sich auf der Seite
   „Sichern“ hinzufügen. Liegen sie im Profil, kommen sie an dieselbe Stelle im
   neuen Profil. Beim Wiederherstellen sind sie nie vorausgewählt; die Ziele
-  werden vor dem Start noch einmal zur Bestätigung angezeigt. Ordner in AppData,
+  werden vor dem Start noch einmal zur Bestätigung angezeigt. Überschneiden sich
+  zwei Ziele, startet das Wiederherstellen nicht und nennt beide. Ordner in AppData,
   versteckte Punkt-Ordner, Systemordner und Laufwerkswurzeln sind als Ziel
   gesperrt.
 
@@ -111,6 +112,8 @@ bzw. „Protokoll Wiederherstellen.txt“) und nach
 Dazu kommt ein Umzugsbericht als HTML-Datei („Umzugsbericht Sichern.html“ bzw.
 „Umzugsbericht Wiederherstellen.html“): was übertragen wurde, Hinweise, Fehler
 und was danach noch zu tun ist – zum Ausdrucken oder für den Kunden.
+Dateien und Ordner, auf die das Konto keinen Zugriff hat, stehen dort gesammelt
+unter „Zugriff verweigert“, ebenso am Ende des Protokolls.
 
 Ist das Ziel der Sicherung nicht mit BitLocker verschlüsselt, weist Profil Pilot
 darauf hin (z. B. bei einem USB-Stick).
@@ -125,6 +128,7 @@ Technik
 -------
 
 - Kopiermodus läuft ohne Administratorrechte, als angemeldeter Benutzer
+  (Ausnahme: Konten ohne normale Rechte, siehe „Komplettes Profil“)
 - Lange Pfade (über 260 Zeichen) werden unterstützt
 - Jede Datei wird erst unter einem zufälligen Namen („~… .profilpilot-teil“)
   vollständig geschrieben und ersetzt die vorhandene Datei erst danach. Schlägt
@@ -230,16 +234,22 @@ ihrer eigenen Windows-Version; Profil Pilot erkennt das vor dem Start und
 meldet es. Startfehler von USMT (z. B. 0xC0000139: Windows-Funktion fehlt)
 zeigt Profil Pilot mit einem Hinweis zur Ursache.
 
-USMT läuft nur auf Windows 10 und 11, nicht auf Windows Server. Dort sind
-„Profil sichern“, „Umfang festlegen …“ und „Profil wiederherstellen“ gesperrt.
-Die normale Sicherung (Seiten „Sichern“ und „Wiederherstellen“) funktioniert auch
-auf einem Server, wenn Profil Pilot ohne Administratorrechte läuft.
+USMT läuft nur auf Windows 10 und 11, nicht auf Windows Server.
+Statt der USMT-Schritte steht dort ein Hinweis; die normale Sicherung (Seiten
+„Sichern“ und „Wiederherstellen“) funktioniert auch auf einem Server.
 
 USMT braucht Administratorrechte. „Als Administrator neu starten“ startet Profil
 Pilot neu; Windows fragt nach Zustimmung bzw. einem Administratorkonto. Mit
 Administratorrechten zeigt Profil Pilot nur diese Seite: Sichern,
 Wiederherstellen und „Vor dem Umzug“ (startet Browser) gehen nur im normal
-gestarteten Programm.
+gestarteten Programm. Ausnahme: Hat das Konto keine normalen Rechte (eingebautes
+Konto „Administrator“, etwa auf Windows Server, oder Benutzerkontensteuerung aus),
+sind alle Seiten da und laufen mit Administratorrechten. Browser startet Profil
+Pilot dann nicht selbst, sondern nennt die Adresse zum Kopieren. Beim
+Wiederherstellen schreibt es dann nur ins eigene Profil; liegt z. B. „Dokumente“
+auf einem anderen Laufwerk, fragt es vorher nach. Für weitere Ordner aus der
+Sicherung, die außerhalb des Profils lagen (z. B. C:\Daten), wählt man das Ziel
+mit „Ziel wählen …“ selbst; ohne diese Wahl werden sie nicht übernommen.
 
 Welcher USMT-Ordner verwendet wird: Liegen mehrere vor (neben Profil Pilot und
 ein installiertes ADK), nimmt Profil Pilot zuerst einen durchgehend geschützten
@@ -269,12 +279,16 @@ nehmen z. B. ganze Spielebibliotheken oder Datenlaufwerke mit; die Sicherung wir
 dann viel größer als das Profil. Ausgeschaltet schließt Profil Pilot alle
 anderen lokalen Laufwerke aus (gesichert werden das Profil und Daten auf dem
 Systemlaufwerk). Beim Domänenwechsel auf demselben PC bleiben die anderen
-Laufwerke ohnehin, wie sie sind.
+Laufwerke ohnehin, wie sie sind. Eingeschaltet und ohne Hardlinks muss der
+Speicherort auf einem anderen Laufwerk als Windows liegen, weil sich die Größe
+nicht vorhersehen lässt.
 
 Für einen anderen PC: Hardlinks ausgeschaltet lassen und eine externe Festplatte als
 Speicherort wählen. Dann:
   - prüft Profil Pilot vorher, ob genug Platz frei ist; auf dem Systemlaufwerk
-    sichert es nur, wenn danach noch mindestens 10 GB frei bleiben,
+    sichert es nur, wenn danach noch mindestens 10 GB frei bleiben, und beendet
+    die Sicherung, sobald diese Grenze unterwegs erreicht ist oder sich der freie
+    Platz mehrmals nacheinander nicht messen lässt,
   - löscht Profil Pilot eine halbfertige Sicherung wieder, wenn USMT scheitert
     oder abgebrochen wird – nur in einem geschützten Ordner, den es selbst
     angelegt hat, nur die Dateien dieses Laufs und erst, wenn ScanState sicher

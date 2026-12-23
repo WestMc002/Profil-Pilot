@@ -279,6 +279,8 @@ namespace ProfilPilot
             if (job.Errors > 0)
             {
                 color = Ui.Red;
+                if (job.DeniedCount > 0)
+                    return L.F("Fertig mit {0}, davon {1} × Zugriff verweigert – Liste im Umzugsbericht.", Paths.Count(job.Errors, "Fehler", "Fehlern"), job.DeniedCount);
                 return L.F("Fertig mit {0} – Einzelheiten im Protokoll.", Paths.Count(job.Errors, "Fehler", "Fehlern"));
             }
             string done = L.F(doneText, Paths.Count(job.FilesDone, "Datei", "Dateien"), Paths.Size(job.BytesDone));

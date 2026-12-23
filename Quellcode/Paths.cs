@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
@@ -279,6 +280,72 @@ namespace ProfilPilot
             return sb.ToString(0, (int)n).TrimEnd('\\');
         }
 
+        /// <summary>
+        /// Gibt es path unter root, ohne dass ein Teil darunter eine Verknüpfung ist? Jeder Pfadteil wird einzeln angesehen, und
+        /// jeder Ordner davor bleibt dabei gesperrt (LockDir, geprüft am Handle). So wird nichts außerhalb von root berührt, auch
+        /// wenn jemand gleichzeitig Ordner austauscht. true = vorhanden, false = nicht vorhanden, null = Verknüpfung oder unklar.
+        /// </summary>
+        public static bool? ExistsBelow(string root, string path)
+        {
+            var locks = new List<DirLock>();
+            try
+            {
+                string full = Path.GetFullPath(path).TrimEnd('\\');
+                if (!IsInside(full, root)) return null;
+                Msg why;
+                var top = LockDir(root, null, out why);
+                if (top == null) return null;
+                locks.Add(top);
+                string current = top.Path.TrimEnd('\\');
+                string[] parts = full.Substring(current.Length).Split(new[] { '\\' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    current = current + "\\" + parts[i];
+                    FileAttributes a;
+                    try { a = File.GetAttributes(LongPath.L(current)); }
+                    catch (FileNotFoundException) { return false; }
+                    catch (DirectoryNotFoundException) { return false; }
+                    if (IsLink(current, a)) return null;
+                    if (i == parts.Length - 1) break;
+                    var next = LockDir(current, top, out why);
+                    if (next == null) return null;
+                    locks.Add(next);
+                }
+                return true;
+            }
+            catch { return null; }
+            finally
+            {
+                for (int i = locks.Count - 1; i >= 0; i--) locks[i].Dispose();
+            }
+        }
+
+        /// <summary>
+        /// Pfad zum Vergleichen auflösen: vollständig und mit ausgeschriebenen Kurznamen (8.3), auch wenn der Ordner selbst noch
+        /// nicht existiert (dann zählt der nächste vorhandene darüber). Verknüpfungen braucht es hier nicht: In solche Ziele
+        /// schreibt das Kopieren ohnehin nicht.
+        /// </summary>
+        public static string Resolve(string path)
+        {
+            string full = Path.GetFullPath(path).TrimEnd('\\'), current = full, rest = "";
+            while (!string.IsNullOrEmpty(current) && current.Length > 3)
+            {
+                var sb = new StringBuilder(1024);
+                uint n = GetLongPathNameW(LongPath.L(current), sb, (uint)sb.Capacity);
+                if (n > 0 && n < sb.Capacity)
+                {
+                    string found = sb.ToString(0, (int)n);
+                    if (found.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) found = @"\\" + found.Substring(8);
+                    else if (found.StartsWith(@"\\?\", StringComparison.Ordinal)) found = found.Substring(4);
+                    return rest.Length == 0 ? found.TrimEnd('\\') : Path.Combine(found, rest);
+                }
+                string leaf = Path.GetFileName(current);
+                rest = rest.Length == 0 ? leaf : Path.Combine(leaf, rest);
+                current = Path.GetDirectoryName(current);
+            }
+            return full;
+        }
+
         /// <summary>Kurznamen (8.3) im Pfad ausschreiben; bei Fehler unverändert.</summary>
         private static string LongName(string path)
         {
@@ -314,6 +381,12 @@ namespace ProfilPilot
             if (h.IsInvalid)
             {
                 int err = Marshal.GetLastWin32Error();
+                if (err == 5)
+                {
+                    problem = Msg.Both("Zugriff auf „{0}“ verweigert.", full);
+                    problem.Denied = true;
+                    return null;
+                }
                 problem = err == 32 ? Msg.Both("„{0}“ lässt sich nicht sperren (wird gerade verwendet).", full) : Msg.Both("„{0}“ lässt sich nicht sperren (Fehler {1}).", full, err);
                 return null;
             }

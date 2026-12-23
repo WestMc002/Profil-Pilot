@@ -122,6 +122,8 @@ namespace ProfilPilot
 
         public static void Open(string path)
         {
+            // Mit Administratorrechten nichts selbst über die Dateizuordnung starten (sie steht in HKCU): die laufende Oberfläche öffnet es
+            if (Usmt.IsElevated) { Shell.OpenFolder(path); return; }
             try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
             catch { }
         }
@@ -329,6 +331,8 @@ namespace ProfilPilot
         /// <summary>Schriftgröße und Abstand oben der Überschrift (Standard 10,5 pt bei 14; wie Sync Pilot 11,5 pt bei 16).</summary>
         public float TitleSize = 10.5f;
         public int TitleTop = 14;
+        /// <summary>Hinweiskarte (ab 1.42): Fläche und Rand in der Warnfarbe getönt, Warnsymbol vor der Überschrift.</summary>
+        public bool Notice;
 
         public CardPanel(float scale)
         {
@@ -341,17 +345,37 @@ namespace ProfilPilot
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.Clear(Parent != null ? Parent.BackColor : Ui.Back);
+            Color under = Parent != null ? Parent.BackColor : Ui.Back;
+            Color fill = Notice ? Accent.Mix(Ui.Yellow, under, 0.14) : Ui.Card;
+            if (Notice && BackColor != fill)
+            {
+                // Texte und Knopfecken auf der getönten Fläche, auch nach einem Wechsel hell/dunkel (wie UpdateBar)
+                BackColor = fill;
+                foreach (Control c in Controls) { if (c is Label) c.BackColor = fill; c.Invalidate(); }
+            }
+            g.Clear(under);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
             using (var p = Ui.Rounded(r, 8 * k))
             {
-                using (var b = new SolidBrush(Ui.Card)) g.FillPath(b, p);
-                using (var pen = new Pen(Ui.Border)) g.DrawPath(pen, p);
+                using (var b = new SolidBrush(fill)) g.FillPath(b, p);
+                using (var pen = new Pen(Notice ? Accent.Mix(Ui.Yellow, under, 0.45) : Ui.Border)) g.DrawPath(pen, p);
+            }
+            int tx = (int)(20 * k);
+            if (Notice)
+            {
+                int gs = (int)Math.Round(18 * k);
+                var img = MenuHelper.Glyph(MenuHelper.Warning, Ui.Yellow, gs);
+                if (img != null)
+                {
+                    g.DrawImage(img, tx, (int)(TitleTop * k), gs, gs);
+                    img.Dispose();
+                    tx += gs + (int)(10 * k);
+                }
             }
             if (!string.IsNullOrEmpty(Title))
                 using (var f = new Font("Segoe UI Semibold", TitleSize))
-                    TextRenderer.DrawText(g, Title, f, new Point((int)(20 * k), (int)(TitleTop * k)), Ui.Text, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                    TextRenderer.DrawText(g, Title, f, new Point(tx, (int)(TitleTop * k)), Ui.Text, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
         }
     }
 

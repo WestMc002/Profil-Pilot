@@ -22,6 +22,29 @@ namespace ProfilPilot
         private string _detail = "";
         public readonly Item Item;
         public event EventHandler CheckedChanged;
+        private ModernButton _action;
+
+        /// <summary>Knopf in der Zeile, links vom Schalter (z. B. „Ziel wählen …“, ab 1.43).</summary>
+        public ModernButton Action
+        {
+            get { return _action; }
+            set
+            {
+                if (_action == value) return;
+                if (_action != null) { Controls.Remove(_action); _action.Dispose(); }
+                _action = value;
+                if (_action != null) Controls.Add(_action);
+                PlaceAction();
+                Invalidate();
+            }
+        }
+
+        private void PlaceAction()
+        {
+            if (_action != null) _action.Location = new Point(Width - (int)(58 * k) - _action.Width, (Height - _action.Height) / 2);
+        }
+
+        protected override void OnSizeChanged(EventArgs e) { PlaceAction(); base.OnSizeChanged(e); }
 
         public ItemRow(Item item, float scale)
         {
@@ -127,7 +150,7 @@ namespace ProfilPilot
                 }
                 x = (int)(30 * k);
             }
-            int right = (int)(track.X - 16 * k);
+            int right = _action != null ? _action.Left - (int)(16 * k) : (int)(track.X - 16 * k);
             int nameW = TextRenderer.MeasureText(g, Text, Font, Size.Empty, flags).Width;
             nameW = Math.Min(nameW, Math.Max(0, right - x));
             TextRenderer.DrawText(g, Text, Font, new Rectangle(x, 0, nameW + 2, Height), text, flags | TextFormatFlags.EndEllipsis);

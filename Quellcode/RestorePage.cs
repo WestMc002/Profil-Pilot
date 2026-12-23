@@ -208,6 +208,15 @@ namespace ProfilPilot
                 // weitere Ordner nur auf ausdrücklichen Wunsch (das Ziel steht dabei und wird beim Start noch einmal bestätigt)
                 // ebenso Netzlaufwerke und Drucker: sie verbinden sich mit Servern aus der Sicherung
                 r.Checked = r.Available && !r.Item.Extra && r.Item.Kind != ItemKind.NetDrives && r.Item.Kind != ItemKind.Printers;
+                if (r.Item.Extra && blocked != null && Usmt.IsElevated)
+                {
+                    // mit Administratorrechten gilt der Pfad aus der Sicherung nicht: der Benutzer wählt das Ziel selbst
+                    blocked = L.F("Ziel fehlt – bisher {0}", r.Item.Source);
+                    var row = r;
+                    var choose = new ModernButton(L.T("Ziel wählen …"), MenuHelper.Folder, false, k) { Margin = Padding.Empty, HeightUnits = 30 };
+                    choose.Click += (s, e) => ChooseTarget(row, v.Key, v.Value);
+                    r.Action = choose;
+                }
                 string d = blocked ?? (!r.Available ? L.T("Zielordner fehlt") : Detail(r.Item, v.Key, v.Value));
                 if (r.Item.Extra && blocked == null) d += L.F(" · nach {0}", r.Item.Source);
                 if (r.Item.Kind == ItemKind.NetDrives || r.Item.Kind == ItemKind.Printers)
@@ -217,10 +226,46 @@ namespace ProfilPilot
                 }
                 r.Detail = d;
                 _baseDetail[r] = d;
-                Tip.SetToolTip(r, r.Item.Name + (string.IsNullOrEmpty(r.Item.Source) ? "" : L.F("\r\nNach {0}", r.Item.Source)));
+                Tip.SetToolTip(r, r.Item.Name + (string.IsNullOrEmpty(r.Item.Source) || r.Action != null ? "" : L.F("\r\nNach {0}", r.Item.Source)));
             }
             StartButton.Enabled = _present.Any(r => r.Available);
             Arrange();
+            StartPreview();
+        }
+
+        /// <summary>Ziel eines weiteren Ordners wählen (nur mit Administratorrechten, siehe Catalog.BlockedTarget).</summary>
+        private void ChooseTarget(ItemRow row, int files, long bytes)
+        {
+            if (Main.Busy) return;
+            var form = FindForm();
+            string name = row.Item.Name, old = row.Item.Source, start = null;
+            try
+            {
+                foreach (string p in new[] { old, Path.GetDirectoryName(old) })
+                    if (!string.IsNullOrEmpty(p) && Paths.SafeToTouch(p)) { start = p; break; }
+            }
+            catch { }
+            string picked = FolderPicker.Pick(form, L.F("Ordner wählen, in den „{0}“ kommt (oder den Ordner „{0}“ selbst)", name), start);
+            if (string.IsNullOrEmpty(picked) || Main.Busy || row.IsDisposed) return;
+            string target;
+            try { target = Catalog.ChosenTarget(picked, name); }
+            catch { target = null; }
+            string why = target == null ? L.T("Ziel ungültig") : (string)Catalog.BlockedTarget(target, new[] { target });
+            if (why != null)
+            {
+                MessageBox.Show(form, L.F("„{0}“ geht nicht als Ziel: {1}.", target ?? picked, why), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            row.Item.Source = target;
+            row.Item.ProfileRelative = Paths.IsInside(target, CurrentUser.Profile) ? target.Substring(CurrentUser.Profile.TrimEnd('\\').Length + 1) : "";
+            row.Item.TargetChosen = true;
+            row.Available = true;
+            row.Checked = true;
+            string d = Detail(row.Item, files, bytes) + L.F(" · nach {0}", target);
+            row.Detail = d;
+            _baseDetail[row] = d;
+            Tip.SetToolTip(row, name + L.F("\r\nNach {0}", target));
+            StartButton.Enabled = true;
             StartPreview();
         }
 
@@ -371,6 +416,20 @@ namespace ProfilPilot
             var extras = selected.Where(i => i.Extra).ToList();
             if (extras.Count > 0 && MessageBox.Show(form, L.F("Weitere Ordner aus der Sicherung werden hierhin geschrieben:\r\n\r\n{0}\r\n\r\nNur bestätigen, wenn die Sicherung von Ihnen stammt und die Ziele stimmen. Fortfahren?", string.Join("\r\n", extras.Select(i => "•  " + i.Source + (i.ProfileRelative.Length == 0 ? L.T("   (außerhalb des Profils)") : "")))),
                 Ui.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            // mit Administratorrechten (Konto ohne normale Rechte): Ziele außerhalb des Profils eigens freigeben
+            var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var it in selected)
+            {
+                string outside;
+                try { outside = Catalog.OutsideTarget(it); }
+                catch { continue; } // ungültiger Pfad: lehnt der Ablauf ab
+                if (outside != null) targets.Add(outside);
+            }
+            // selbst gewählte Ziele weiterer Ordner: oben schon mit den anderen weiteren Ordnern bestätigt
+            var chosen = extras.Where(i => i.TargetChosen).Select(i => i.Source).ToList();
+            if (targets.Count > 0 && MessageBox.Show(form, L.F("Profil Pilot läuft mit Administratorrechten. Diese Ordner liegen außerhalb Ihres Profils und werden mit vollen Rechten beschrieben:\r\n\r\n{0}\r\n\r\nNur bestätigen, wenn die Ziele stimmen. Fortfahren?", string.Join("\r\n", targets.OrderBy(x => x).Select(x => "•  " + x))),
+                Ui.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            targets.UnionWith(chosen);
             var servers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var it in selected.Where(i => i.Kind == ItemKind.NetDrives || i.Kind == ItemKind.Printers))
                 foreach (string sv in Engine.Servers(_folder, it)) servers.Add(sv);
@@ -388,7 +447,7 @@ namespace ProfilPilot
             Main.SavePrefs();
             if (_previewCts != null) _previewCts.Cancel();
 
-            var job = new Job { Servers = servers };
+            var job = new Job { Servers = servers, Targets = targets };
             if (!Main.TryStartJob(job)) return; // Update bestätigt: kein neuer Vorgang mehr
             CurrentJob = job;
             SetRunning(true);
@@ -403,12 +462,13 @@ namespace ProfilPilot
             {
                 await Task.Run(() => Engine.Restore(m, folder, selected, onlyNewer, job));
                 result = Result(job, "Fertig: {0} ({1}) verarbeitet.", out color);
-                full = true;
+                full = job.Conflicts == null;
+                if (!full) result = L.T("Nicht gestartet: Ziele überschneiden sich. Es wurde nichts geschrieben.");
             }
             catch (OperationCanceledException)
             {
                 job.Log(Msg.Both("Abgebrochen."));
-                result = L.T("Abgebrochen – es wurde nur ein Teil übernommen.");
+                result = job.Writing ? L.T("Abgebrochen – es wurde nur ein Teil übernommen.") : L.T("Abgebrochen – es wurde noch nichts geschrieben.");
                 color = Ui.Red;
             }
             catch (Exception ex)
@@ -430,6 +490,17 @@ namespace ProfilPilot
             Arrange();
             Main.SetJob(null);
             StartPreview();
+            if (job.Conflicts != null) ShowConflicts(job.Conflicts, selected.Any(i => i.TargetChosen));
+        }
+
+        /// <summary>Überschneidungen anzeigen, die der Ablauf vor dem ersten Schreiben gefunden hat.</summary>
+        private void ShowConflicts(List<Msg> conflicts, bool chosen)
+        {
+            string list = string.Join("\r\n", conflicts.Take(8).Select(c => "•  " + c.Ui)) + (conflicts.Count > 8 ? "\r\n" + L.F("… und {0} weitere", conflicts.Count - 8) : "");
+            string fix = chosen
+                ? L.T("Bitte mit „Ziel wählen …“ ein anderes Ziel wählen oder einen der beiden Einträge ausschalten.")
+                : L.T("Bitte einen der beiden Einträge ausschalten.");
+            MessageBox.Show(FindForm(), L.F("Einige Ziele überschneiden sich. Dieselbe Datei könnte dann zweimal geschrieben werden:\r\n\r\n{0}\r\n\r\n{1}\r\n\r\nEs wurde noch nichts geschrieben.", list, fix), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         private ReportHead BuildReport(Job job, Manifest m, List<Item> selected, bool onlyNewer, string result, bool ok, TimeSpan time)

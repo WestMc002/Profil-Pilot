@@ -27,9 +27,9 @@ namespace ProfilPilot
         {
             job.Phase = "Vorbereiten";
             job.Log(Msg.Both("Profil Pilot {0} – Sichern", AppInfo.Version));
-            if (Usmt.IsElevated)
+            if (Usmt.CopyBlocked)
             {
-                // der Kopiermodus läuft nur ohne Administratorrechte (Pfade und Programme aus dem Benutzerprofil)
+                // der Kopiermodus läuft nur ohne Administratorrechte (Pfade und Programme aus dem Benutzerprofil), außer es gibt keine normalen
                 job.Error(Msg.Both("Profil Pilot läuft gerade mit Administratorrechten. Bitte normal starten und dann sichern."));
                 return;
             }
@@ -80,7 +80,19 @@ namespace ProfilPilot
                 catch (Exception ex) { job.Warn(Msg.Both("Angaben zur Sicherung nicht gespeichert: {0}", ex.Message)); }
                 throw;
             }
+            LogDenied(job);
             m.Save(folder);
+        }
+
+        /// <summary>Zusammenfassung „Zugriff verweigert“ am Ende des Protokolls (die Liste steht auch im Umzugsbericht).</summary>
+        private static void LogDenied(Job job)
+        {
+            int n = job.DeniedCount;
+            if (n == 0) return;
+            job.Log(Msg.Both("— Zugriff verweigert —"));
+            job.Log(Msg.Both("{0} × Zugriff verweigert. Das angemeldete Konto hat dort keine Rechte:", n));
+            foreach (string p in job.DeniedList()) job.Log("  " + p);
+            if (n > Job.MaxDenied) job.Log(Msg.Both("… und {0} weitere", n - Job.MaxDenied));
         }
 
         /// <summary>Einen Eintrag ausführen und das Ergebnis für den Bericht festhalten.</summary>
@@ -98,6 +110,7 @@ namespace ProfilPilot
             catch (Exception ex)
             {
                 job.Error(Msg.Both("{0}: {1}", it.Label, Msg.Of(ex)));
+                if (ex is UnauthorizedAccessException) job.Denied(string.IsNullOrEmpty(it.Source) ? it.Name : it.Source);
             }
             string status = job.Errors > e0 ? "Fehler" : job.Warnings > w0 ? "Hinweis" : job.Skipped ? "übersprungen" : "OK";
             job.Entry(it.Name, status, job.Note ?? "");
@@ -305,13 +318,143 @@ namespace ProfilPilot
 
         // ================================================================== Wiederherstellen
 
+        /// <summary>
+        /// Überschneiden sich die Ziele der ausgewählten Einträge (gleich oder ineinander)? Dann könnte dieselbe Datei zweimal
+        /// geschrieben werden, und die Reihenfolge entschiede, welche Fassung bleibt. Weitere Ordner gelten schon bei
+        /// Verschachtelung als Konflikt. Liegen nur Ordner ineinander, die Windows selbst so angelegt hat (z. B. „Bilder“ in
+        /// „Dokumente“), zählt es erst, wenn der äußere in der Sicherung wirklich Inhalte für den inneren hat.
+        /// Ergebnis: je Konflikt eine Meldung mit beiden Einträgen, leer = keine.
+        /// Läuft nur im Hintergrund (Restore, vor dem ersten Schreiben) und ist abbrechbar: Die Suche nach .pst-Dateien und der
+        /// Vergleich ihrer Inhalte können bei großen Sicherungen oder im Netzwerk lange dauern.
+        /// </summary>
+        private static List<Msg> TargetConflicts(string folder, IEnumerable<Item> items, Job job)
+        {
+            var result = new List<Msg>();
+            var dirs = new List<KeyValuePair<Item, string>>();
+            Item pst = null;
+            foreach (var it in items)
+            {
+                if (it.Kind == ItemKind.Pst) { pst = it; continue; } // Ziel ist das ganze Profil, aber nur einzelne .pst-Dateien: unten
+                if (it.Kind != ItemKind.Folder && it.Kind != ItemKind.Files && it.Kind != ItemKind.Chromium && it.Kind != ItemKind.Firefox && it.Kind != ItemKind.Autocomplete) continue;
+                if (string.IsNullOrEmpty(it.Source) || !Path.IsPathRooted(it.Source)) continue; // meldet der Eintrag selbst
+                dirs.Add(new KeyValuePair<Item, string>(it, Paths.Resolve(it.Source)));
+            }
+            for (int i = 0; i < dirs.Count; i++)
+                for (int j = i + 1; j < dirs.Count; j++)
+                {
+                    job.Token.ThrowIfCancellationRequested();
+                    var a = dirs[i];
+                    var b = dirs[j];
+                    if (Paths.Same(a.Value, b.Value))
+                    {
+                        result.Add(Msg.Both("„{0}“ und „{1}“ gehen beide nach {2}", a.Key.Label, b.Key.Label, a.Value));
+                        continue;
+                    }
+                    bool bInA = Paths.IsInside(b.Value, a.Value);
+                    if (!bInA && !Paths.IsInside(a.Value, b.Value)) continue;
+                    var outer = bInA ? a : b;
+                    var inner = bInA ? b : a;
+                    if (!outer.Key.Extra && !inner.Key.Extra)
+                    {
+                        string rel = RelativeTo(inner.Value, outer.Value);
+                        if (rel == null || Paths.ExistsBelow(folder, Path.Combine(folder, outer.Key.Store, rel)) == false) continue; // Verknüpfung: im Zweifel ein Konflikt
+                    }
+                    result.Add(Msg.Both("Das Ziel von „{0}“ ({1}) liegt im Ziel von „{2}“ ({3})", inner.Key.Label, inner.Value, outer.Key.Label, outer.Value));
+                }
+            if (pst != null)
+            {
+                string store = Path.Combine(folder, pst.Store), profile = Paths.Resolve(CurrentUser.Profile);
+                foreach (string rel in PstInStore(folder, store, job))
+                {
+                    string target = Path.Combine(profile, rel);
+                    foreach (var d in dirs.Where(x => x.Key.Kind == ItemKind.Folder && Paths.IsInside(target, x.Value)))
+                    {
+                        string inside = RelativeTo(target, d.Value);
+                        // nur ein Konflikt, wenn der andere Eintrag an dieser Stelle eine andere Fassung hat (eine .pst in einem weiteren
+                        // Ordner im Profil liegt in beiden Einträgen, dann ist es dieselbe Datei)
+                        if (inside == null || !DiffersInStore(folder, Path.Combine(store, rel), Path.Combine(folder, d.Key.Store, inside), job)) continue;
+                        result.Add(Msg.Both("Das Ziel von „{0}“ ({1}) liegt im Ziel von „{2}“ ({3})", pst.Label, target, d.Key.Label, d.Value));
+                    }
+                }
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// Gibt es die zweite Datei, und ist sie eine andere Fassung (Größe, Änderungszeit oder Inhalt)? Beide liegen in der
+        /// Sicherung folder. Geprüft wird wie beim Kopieren: Die Ordner sind währenddessen gesperrt und müssen laut Handle wirklich
+        /// unter der Sicherung liegen, ebenso die geöffneten Dateien. Verknüpfungen und Unklares zählen als verschieden (Konflikt).
+        /// </summary>
+        private static bool DiffersInStore(string folder, string first, string second, Job job)
+        {
+            if (Paths.ExistsBelow(folder, second) == false) return false;
+            if (Paths.ExistsBelow(folder, first) != true || Paths.ExistsBelow(folder, second) != true) return true;
+            Msg why;
+            using (var root = Paths.LockDir(folder, null, out why))
+            {
+                if (root == null) return true;
+                using (var la = Paths.LockDir(Path.GetDirectoryName(first), root, out why))
+                {
+                    if (la == null) return true;
+                    using (var lb = Paths.LockDir(Path.GetDirectoryName(second), root, out why))
+                    {
+                        if (lb == null) return true;
+                        var a = new FileInfo(LongPath.L(first));
+                        var b = new FileInfo(LongPath.L(second));
+                        if (!a.Exists || !b.Exists || Paths.IsLink(first, a.Attributes) || Paths.IsLink(second, b.Attributes)) return true;
+                        if (a.Length != b.Length || Math.Abs((a.LastWriteTimeUtc - b.LastWriteTimeUtc).TotalSeconds) > 2) return true;
+                        job.Log(Msg.Both("Doppelt in der Sicherung, Inhalte werden verglichen: {0}", Path.GetFileName(first)));
+                        job.Current = first;
+                        return !Copier.SameContent(first, second, la, lb, job.Token);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// .pst-Dateien in der Sicherung (Pfade relativ zum Eintrag); Verknüpfungen werden nicht betreten. Der Sicherungsordner und
+        /// jeder Unterordner sind beim Auflisten gesperrt und müssen laut Handle wirklich dort liegen, auch wenn die Sicherung
+        /// gleichzeitig verändert wird. Lässt sich ein Ordner nicht so öffnen: MsgException (dann wird nichts wiederhergestellt).
+        /// </summary>
+        private static List<string> PstInStore(string folder, string store, Job job)
+        {
+            var list = new List<string>();
+            if (Paths.ExistsBelow(folder, store) != true) return list; // fehlt oder Verknüpfung: das Kopieren übernimmt daraus nichts
+            Msg why;
+            using (var root = Paths.LockDir(folder, null, out why))
+            {
+                if (root == null) throw new MsgException(why);
+                var stack = new Stack<string>();
+                stack.Push("");
+                while (stack.Count > 0)
+                {
+                    job.Token.ThrowIfCancellationRequested();
+                    string rel = stack.Pop();
+                    string path = Path.Combine(store, rel);
+                    job.Current = path;
+                    using (var dir = Paths.LockDir(path, root, out why))
+                    {
+                        if (dir == null) throw new MsgException(why);
+                        foreach (var e in new DirectoryInfo(LongPath.L(path)).EnumerateFileSystemInfos())
+                        {
+                            string r = Path.Combine(rel, e.Name);
+                            if (Paths.IsLink(Path.Combine(store, r), e.Attributes)) continue;
+                            if ((e.Attributes & FileAttributes.Directory) != 0) stack.Push(r);
+                            else if (e.Name.EndsWith(".pst", StringComparison.OrdinalIgnoreCase)) list.Add(r);
+                        }
+                    }
+                }
+            }
+            return list;
+        }
+
         /// <summary>Ausgewählte Einträge aus der Sicherung in das angemeldete Profil übernehmen.</summary>
         public static void Restore(Manifest m, string folder, List<Item> items, bool onlyNewer, Job job)
         {
             job.Folder = folder;
             job.Phase = "Vorbereiten";
             job.Log(Msg.Both("Profil Pilot {0} – Wiederherstellen", AppInfo.Version));
-            if (Usmt.IsElevated)
+            if (Usmt.CopyBlocked)
             {
                 job.Error(Msg.Both("Profil Pilot läuft gerade mit Administratorrechten. Bitte normal starten und dann wiederherstellen."));
                 return;
@@ -321,6 +464,16 @@ namespace ProfilPilot
                             L.F("Gesichert von {0} auf {1} am {2}", m.User, m.Computer, L.DateTimeText(m.Date))));
             job.Log(Msg.Both("Ziel: {0} ({1})", CurrentUser.Name, CurrentUser.Profile));
             if (!m.Complete) job.Warn(Msg.Both("Die Sicherung wurde damals abgebrochen und ist unvollständig."));
+
+            // vor dem ersten Schreiben: kein Ziel darf sich mit einem anderen überschneiden (die Seite zeigt sie danach an)
+            var conflicts = TargetConflicts(folder, items, job);
+            if (conflicts.Count > 0)
+            {
+                job.Conflicts = conflicts;
+                foreach (var c in conflicts) job.Error(Msg.Both("Ziele überschneiden sich: {0}", c));
+                job.Log(Msg.Both("Nichts wiederhergestellt."));
+                return;
+            }
 
             long total = 0;
             int files = 0;
@@ -346,6 +499,8 @@ namespace ProfilPilot
             job.SetTotal(total, files);
 
             var copier = new Copier(job) { OnlyNewer = onlyNewer };
+            job.Token.ThrowIfCancellationRequested();
+            job.Writing = true;
             foreach (var it in items)
             {
                 job.Token.ThrowIfCancellationRequested();
@@ -353,12 +508,16 @@ namespace ProfilPilot
                 job.Log(Msg.Both("— {0} —", it.Label));
                 RunItem(it, job, () => RestoreItem(m, folder, it, copier, job));
             }
+            LogDenied(job);
         }
 
         private static void RestoreItem(Manifest m, string folder, Item it, Copier copier, Job job)
         {
             var r = new CopyResult();
             string store = Path.Combine(folder, it.Store);
+            // mit Administratorrechten nur ins eigene Profil und in vorher bestätigte Ordner schreiben
+            Msg problem = Catalog.ElevatedProblem(it, job.Targets);
+            if (problem != null) { job.Error(Msg.Both("{0}: {1}", it.Source, problem)); return; }
             switch (it.Kind)
             {
                 case ItemKind.Folder:
@@ -369,7 +528,7 @@ namespace ProfilPilot
                         if (it.Extra)
                         {
                             // Ziel unmittelbar vor dem Schreiben noch einmal prüfen
-                            Msg why = Catalog.BlockedTarget(it.Source);
+                            Msg why = Catalog.BlockedTarget(it.Source, job.Targets);
                             if (why != null) { job.Error(Msg.Both("{0}: {1}", it.Source, why)); return; }
                         }
                         job.Log(Msg.Both("Nach {0}", it.Source));

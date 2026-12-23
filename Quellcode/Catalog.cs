@@ -43,6 +43,8 @@ namespace ProfilPilot
         public bool Extra;
         /// <summary>Bei weiteren Ordnern: Pfad relativ zum Profil, wenn der Ordner im Profil liegt (sonst leer).</summary>
         public string ProfileRelative = "";
+        /// <summary>Beim Wiederherstellen mit Administratorrechten: Der Benutzer hat das Ziel (Source) selbst gewählt.</summary>
+        public bool TargetChosen;
         /// <summary>Bei Outlook-Datendateien: gefundene .pst-Dateien (außerhalb der persönlichen Ordner).</summary>
         public List<string> PstFiles = new List<string>();
         /// <summary>Bei ItemKind.Files: Dateinamen im Ordner Source.</summary>
@@ -196,19 +198,69 @@ namespace ProfilPilot
             return null;
         }
 
+        /// <summary>Liegt das Ziel in einem Systemordner (Windows, Programme, ProgramData)?</summary>
+        private static bool InSystemFolder(string target)
+        {
+            foreach (var f in new[] { Environment.SpecialFolder.Windows, Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.CommonApplicationData })
+            {
+                string p = Environment.GetFolderPath(f);
+                if (!string.IsNullOrEmpty(p) && Paths.IsInside(target, p)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Ziel außerhalb des eigenen Profils, das beim Wiederherstellen mit Administratorrechten eigens freigegeben werden muss
+        /// (z. B. „Dokumente“ auf D: oder im Netzwerk umgeleitet)? Sonst null. Weitere Ordner aus der Sicherung sind dort ganz
+        /// gesperrt (BlockedTarget). Mit normalen Rechten begrenzt Windows die Ziele selbst.
+        /// </summary>
+        public static string OutsideTarget(Item it)
+        {
+            if (!Usmt.IsElevated || it.Extra || string.IsNullOrEmpty(it.Source) || !Path.IsPathRooted(it.Source)) return null;
+            string full = Path.GetFullPath(it.Source);
+            return Paths.IsInside(full, CurrentUser.Profile) ? null : full;
+        }
+
+        /// <summary>
+        /// Ziel für einen weiteren Ordner aus dem gewählten Ordner bilden: heißt er schon so, genau dieser, sonst ein Unterordner
+        /// mit dem Namen (z. B. „C:\“ und „Skripte“ ergibt „C:\Skripte“). null, wenn der Name nicht taugt.
+        /// </summary>
+        public static string ChosenTarget(string picked, string name)
+        {
+            string leaf = Manifest.SimpleName(name);
+            if (leaf.Length == 0) return null;
+            string full = Path.GetFullPath(picked);
+            if (string.Equals(Path.GetFileName(full.TrimEnd('\\')), leaf, StringComparison.OrdinalIgnoreCase)) return full.TrimEnd('\\');
+            string target = Path.GetFullPath(Path.Combine(full, leaf));
+            return string.Equals(Path.GetDirectoryName(target).TrimEnd('\\'), full.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) ? target : null;
+        }
+
+        /// <summary>Darf mit Administratorrechten in das Ziel dieses Eintrags geschrieben werden? Ergebnis: Grund oder null.</summary>
+        public static Msg ElevatedProblem(Item it, ICollection<string> allowed)
+        {
+            string target;
+            try { target = OutsideTarget(it); }
+            catch { return Msg.Both("Ziel ungültig"); }
+            if (target == null) return null;
+            if (InSystemFolder(target)) return Msg.Both("Ziel in einem Systemordner – nicht erlaubt");
+            if (Path.GetPathRoot(target).TrimEnd('\\').Length >= target.TrimEnd('\\').Length) return Msg.Both("Laufwerkswurzel – nicht erlaubt");
+            if (Paths.IsInside(target, Path.GetDirectoryName(CurrentUser.Profile))) return Msg.Both("Ziel im Profil eines anderen Benutzers – nicht erlaubt");
+            return allowed != null && allowed.Contains(target) ? null : Msg.Both("Ziel außerhalb des Profils nicht freigegeben");
+        }
+
         /// <summary>Ziele, in die ein weiterer Ordner nicht zurückgeschrieben wird. Ergebnis: Grund oder null.</summary>
-        public static Msg BlockedTarget(string target)
+        /// <param name="approved">Mit Administratorrechten: Ziele außerhalb des Profils, die der Benutzer selbst gewählt hat; null = keine.</param>
+        public static Msg BlockedTarget(string target, ICollection<string> approved = null)
         {
             try
             {
                 if (string.IsNullOrEmpty(target) || !Manifest.FullLocalPath(target) || Paths.IsNetwork(target)) return Msg.Both("Ziel im Netzwerk oder ungültig – nicht erlaubt");
                 if (!string.Equals(Path.GetFullPath(target), target, StringComparison.OrdinalIgnoreCase)) return Msg.Both("Ziel nicht eindeutig – nicht erlaubt");
                 if (Path.GetPathRoot(target).TrimEnd('\\').Length >= target.TrimEnd('\\').Length) return Msg.Both("Laufwerkswurzel – nicht erlaubt");
-                foreach (var f in new[] { Environment.SpecialFolder.Windows, Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.CommonApplicationData })
-                {
-                    string p = Environment.GetFolderPath(f);
-                    if (!string.IsNullOrEmpty(p) && Paths.IsInside(target, p)) return Msg.Both("Ziel in einem Systemordner – nicht erlaubt");
-                }
+                if (InSystemFolder(target)) return Msg.Both("Ziel in einem Systemordner – nicht erlaubt");
+                // Pfad stammt aus der Sicherung: mit Administratorrechten nie außerhalb des eigenen Profils (ab 1.42), außer der
+                // Benutzer hat das Ziel selbst gewählt (ab 1.43)
+                if (Usmt.IsElevated && !Paths.IsInside(target, CurrentUser.Profile) && (approved == null || !approved.Contains(target))) return Msg.Both("mit Administratorrechten nur im eigenen Profil erlaubt");
                 if (!Paths.IsInside(target, CurrentUser.Profile) && Paths.IsInside(target, Path.GetDirectoryName(CurrentUser.Profile)))
                     return Msg.Both("Ziel im Profil eines anderen Benutzers – nicht erlaubt");
                 if (Paths.Same(target, CurrentUser.Profile)) return Msg.Both("Profilordner selbst – nicht erlaubt");

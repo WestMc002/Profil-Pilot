@@ -231,14 +231,15 @@ namespace ProfilPilot
             {
                 r.Failed++;
                 _job.Error(Msg.Both("Ordner nicht angelegt: {0} – {1}", dst, Msg.Of(ex)));
+                if (ex is UnauthorizedAccessException) _job.Denied(dst);
                 return;
             }
             using (var srcRoot = Paths.LockDir(src, null, out why))
             {
-                if (srcRoot == null) { r.Failed++; _job.Error(Msg.Both("Nicht kopiert: {0}", why)); return; }
+                if (srcRoot == null) { r.Failed++; _job.Error(Msg.Both("Nicht kopiert: {0}", why)); if (why.Denied) _job.Denied(src); return; }
                 using (var dstRoot = Paths.LockDir(dst, null, out why))
                 {
-                    if (dstRoot == null) { r.Failed++; _job.Error(Msg.Both("Nicht kopiert: {0}", why)); return; }
+                    if (dstRoot == null) { r.Failed++; _job.Error(Msg.Both("Nicht kopiert: {0}", why)); if (why.Denied) _job.Denied(dst); return; }
                     CopyTree(srcRoot, dstRoot, exclude, r);
                 }
             }
@@ -262,6 +263,7 @@ namespace ProfilPilot
                     {
                         r.Failed++;
                         _job.Error(Msg.Both("Ordner nicht angelegt: {0} – {1}", ddir, Msg.Of(ex)));
+                        if (ex is UnauthorizedAccessException) _job.Denied(ddir);
                         continue;
                     }
                 }
@@ -272,6 +274,14 @@ namespace ProfilPilot
                 {
                     if (sl == null || dl == null)
                     {
+                        if (why != null && why.Denied)
+                        {
+                            // fehlende Rechte sind ein Fehler, kein bloßer Hinweis (ab 1.42): der ganze Ordner fehlt
+                            r.Failed++;
+                            _job.Error(Msg.Both("Nicht kopiert: {0}", why));
+                            _job.Denied(sl == null ? sdir : ddir);
+                            continue;
+                        }
                         r.Skipped++;
                         _job.Warn(Msg.Both("Übersprungen: {0}", why ?? Msg.Both("„{0}“ lässt sich nicht sperren oder führt über eine Verknüpfung.", sdir)));
                         continue;
@@ -302,6 +312,7 @@ namespace ProfilPilot
                 {
                     r.Failed++;
                     _job.Error(Msg.Both("Ordner nicht lesbar: {0} – {1}", sdir, Msg.Of(ex)));
+                    if (ex is UnauthorizedAccessException) _job.Denied(sdir);
                     return;
                 }
                 foreach (var e in entries)
@@ -385,7 +396,7 @@ namespace ProfilPilot
                 if (target.Exists)
                 {
                     bool sameStamp = target.Length == len && Math.Abs((target.LastWriteTimeUtc - fi.LastWriteTimeUtc).TotalSeconds) <= 2;
-                    if (sameStamp && SameContent(s, d, sl, dl))
+                    if (sameStamp && SameContent(s, d, sl, dl, _job.Token))
                     {
                         r.Same++;
                         _job.AddBytes(len);
@@ -453,6 +464,7 @@ namespace ProfilPilot
                 if (tmp != null) TryDelete(tmp);
                 r.Failed++;
                 _job.Error(s + " – " + ex.Message);
+                if (ex is UnauthorizedAccessException) _job.Denied(s);
                 _job.AddBytes(len - done);
                 _job.AddFiles(1);
                 return false;
@@ -464,8 +476,11 @@ namespace ProfilPilot
             }
         }
 
-        /// <summary>Gleicher Inhalt? (nur aufgerufen, wenn Größe und Änderungszeit schon übereinstimmen)</summary>
-        private bool SameContent(string a, string b, DirLock la, DirLock lb)
+        /// <summary>
+        /// Gleicher Inhalt? (nur aufgerufen, wenn Größe und Änderungszeit schon übereinstimmen) Beide Dateien müssen laut ihrem
+        /// Handle wirklich in den gesperrten Ordnern la und lb liegen; eine Verknüpfung oder nicht Lesbares zählt als verschieden.
+        /// </summary>
+        internal static bool SameContent(string a, string b, DirLock la, DirLock lb, CancellationToken token)
         {
             try
             {
@@ -478,7 +493,7 @@ namespace ProfilPilot
                     var by = new byte[1 << 20];
                     while (true)
                     {
-                        _job.Token.ThrowIfCancellationRequested();
+                        token.ThrowIfCancellationRequested();
                         int nx = ReadFull(x, bx), ny = ReadFull(y, by);
                         if (nx != ny) return false;
                         if (nx == 0) return true;

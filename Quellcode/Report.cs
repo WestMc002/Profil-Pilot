@@ -123,6 +123,17 @@ namespace ProfilPilot
                 sb.Append("</table>\r\n");
             }
 
+            int deniedCount = job.DeniedCount;
+            if (deniedCount > 0)
+            {
+                sb.Append("<h2>").Append(E(L.T("Zugriff verweigert"))).Append("</h2>\r\n<p>")
+                  .Append(E(L.T("Diese Dateien und Ordner wurden nicht übertragen, weil das angemeldete Konto dort keine Rechte hat. Bitte die Berechtigungen anpassen und den Vorgang wiederholen oder die Dateien von Hand kopieren.")))
+                  .Append("</p>\r\n<ul class=\"problems\">\r\n");
+                foreach (string p in job.DeniedList()) sb.Append("<li>").Append(E(p)).Append("</li>\r\n");
+                if (deniedCount > Job.MaxDenied) sb.Append("<li>").Append(E(L.F("… und {0} weitere", deniedCount - Job.MaxDenied))).Append("</li>\r\n");
+                sb.Append("</ul>\r\n");
+            }
+
             if (problems.Count > 0)
             {
                 sb.Append("<h2>").Append(E(L.T("Hinweise und Fehler"))).Append("</h2>\r\n<ul class=\"problems\">\r\n");

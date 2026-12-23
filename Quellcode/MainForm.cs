@@ -67,7 +67,7 @@ namespace ProfilPilot
         {
             Prefs = prefs;
             _demo = demo;
-            ElevatedMode = !demo && Usmt.IsElevated;
+            ElevatedMode = !demo && Usmt.CopyBlocked; // ohne normale Rechte (AlwaysElevated) alle Seiten wie sonst
             Theme.Refresh();
             Text = Ui.AppName;
             Icon = Ui.WindowIcon();
@@ -862,6 +862,9 @@ namespace ProfilPilot
             SelectNav();
             _nav.BringToFront();
         }
+
+        /// <summary>Zur normalen Sicherung wechseln (Hinweis auf der USMT-Seite unter Windows Server).</summary>
+        public void ShowBackup() { ShowPage(_backup); }
 
         private void SelectNav()
         {
