@@ -174,6 +174,32 @@ namespace ProfilPilot
             }
         }
 
+        private static bool? _isServer;
+
+        /// <summary>
+        /// Windows Server (auch Domänencontroller)? USMT lehnt Server ab (Rückgabewert 36). ProductType: WinNT = Client, ServerNT
+        /// bzw. LanmanNT = Server. Im Zweifel nein: Dann startet USMT und meldet es selbst.
+        /// </summary>
+        public static bool IsServer
+        {
+            get
+            {
+                if (_isServer == null)
+                {
+                    string type = null;
+                    try
+                    {
+                        using (var b = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+                        using (var k = b.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\ProductOptions"))
+                            type = k == null ? null : k.GetValue("ProductType") as string;
+                    }
+                    catch { }
+                    _isServer = string.Equals(type, "ServerNT", StringComparison.OrdinalIgnoreCase) || string.Equals(type, "LanmanNT", StringComparison.OrdinalIgnoreCase);
+                }
+                return _isServer.Value;
+            }
+        }
+
         /// <summary>Konto in der Form DOMÄNE\Benutzer (ohne Anführungszeichen und Sonderzeichen).</summary>
         public static bool ValidAccount(string s)
         {
@@ -1249,6 +1275,7 @@ namespace ProfilPilot
                 case 2: return Msg.Both("abgebrochen");
                 case 11: return Msg.Both("ungültige Angaben auf der Befehlszeile");
                 case 34: return Msg.Both("keine ausreichenden Rechte");
+                case 36: return Msg.Both("Voraussetzungen von USMT nicht erfüllt");
                 case 61: return Msg.Both("wegen eines Fehlers angehalten");
                 case unchecked((int)0xC0000139): return Msg.Both("eine benötigte Windows-Funktion fehlt (0xC0000139)");
                 case unchecked((int)0xC0000135): return Msg.Both("eine benötigte DLL fehlt (0xC0000135)");
@@ -1264,6 +1291,8 @@ namespace ProfilPilot
         {
             switch (code)
             {
+                case 36:
+                    return Msg.Both(" USMT läuft auf diesem Windows nicht, z. B. nicht auf Windows Server.");
                 case unchecked((int)0xC0000139):
                     return Msg.Both(" Meist ist die USMT-Fassung für eine neuere Windows-Version gebaut als die auf diesem PC. Bitte das Windows ADK verwenden, das zu Windows auf diesem PC passt („USMT von Microsoft installieren“).");
                 case unchecked((int)0xC0000135):

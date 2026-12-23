@@ -1,4 +1,4 @@
-// Profil Pilot – Seite „Vor dem Umzug“: Reihenfolge, Passwörter der Browser, was sonst zu prüfen ist
+// Profil Pilot – Seite „Vor dem Umzug“: Reihenfolge, Kennwörter der Browser, was sonst zu prüfen ist
 // Copyright (C) 2026 Günther Schoder · https://www.westmc002.de
 // Lizenz: GNU General Public License v3.0 oder später (siehe LICENSE)
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -10,7 +10,7 @@ using System.Windows.Forms;
 namespace ProfilPilot
 {
     /// <summary>
-    /// Passwörter übernimmt Profil Pilot bewusst nicht selbst: Die Browser verschlüsseln sie an das Windows-Konto, und ein
+    /// Kennwörter übernimmt Profil Pilot bewusst nicht selbst: Die Browser verschlüsseln sie an das Windows-Konto, und ein
     /// Programm, das sie ausliest, arbeitet wie Schadsoftware. Stattdessen führt die Seite zum Export und Import im Browser.
     /// </summary>
     internal sealed class PrepPage : Page
@@ -23,7 +23,7 @@ namespace ProfilPilot
 
             var steps = new WrapLabel
             {
-                Text = L.T("1.  Im alten Profil: Passwörter aus den Browsern exportieren (siehe unten), dann „Sichern“.\r\n2.  Rechner in die neue Domäne aufnehmen und mit dem neuen Konto anmelden.\r\n3.  Profil Pilot starten und „Wiederherstellen“ – am besten, bevor Office und die Browser zum ersten Mal laufen. Ausnahme Firefox: einmal starten und wieder beenden, damit es ein Profil gibt.\r\n4.  Passwörter im Browser importieren, die Exportdatei löschen und einmal ab- und wieder anmelden.")
+                Text = L.T("1.  Im alten Profil: Kennwörter aus den Browsern exportieren (siehe unten), dann „Sichern“.\r\n2.  Rechner in die neue Domäne aufnehmen und mit dem neuen Konto anmelden.\r\n3.  Profil Pilot starten und „Wiederherstellen“ – am besten, bevor Office und die Browser zum ersten Mal laufen. Ausnahme Firefox: einmal starten und wieder beenden, damit es ein Profil gibt.\r\n4.  Kennwörter im Browser importieren, die Exportdatei löschen und einmal ab- und wieder anmelden.")
             };
             var order = AddCard(L.T("Reihenfolge"), (x, y, w) =>
             {
@@ -34,15 +34,15 @@ namespace ProfilPilot
 
             int found = 0;
             found += AddBrowser("Google Chrome", "chrome.exe", "chrome://password-manager/settings",
-                L.T("Exportieren: Passwortseite öffnen › „Passwörter exportieren“ › Datei speichern.\r\nImportieren (neues Profil): Passwortseite öffnen › „Passwörter importieren“ › Datei wählen."));
+                L.T("Exportieren: Kennwortseite öffnen › „Passwörter exportieren“ › Datei speichern.\r\nImportieren (neues Profil): Kennwortseite öffnen › „Passwörter importieren“ › Datei wählen."));
             found += AddBrowser("Microsoft Edge", "msedge.exe", "edge://settings/passwords",
-                L.T("Exportieren: Passwortseite öffnen › „…“ (Weitere Aktionen) › „Kennwörter exportieren“.\r\nImportieren (neues Profil): Passwortseite öffnen › „…“ › „Kennwörter importieren“."));
+                L.T("Exportieren: Kennwortseite öffnen › „…“ (Weitere Aktionen) › „Kennwörter exportieren“.\r\nImportieren (neues Profil): Kennwortseite öffnen › „…“ › „Kennwörter importieren“."));
             found += AddBrowser("Mozilla Firefox", "firefox.exe", "about:logins",
-                L.T("Exportieren: Passwortseite öffnen › „…“ › „Zugangsdaten exportieren …“.\r\nImportieren (neues Profil): Passwortseite öffnen › „…“ › „Aus Datei importieren …“."));
+                L.T("Exportieren: Kennwortseite öffnen › „…“ › „Zugangsdaten exportieren …“.\r\nImportieren (neues Profil): Kennwortseite öffnen › „…“ › „Aus Datei importieren …“."));
             if (found == 0)
             {
                 var none = new WrapLabel { ForeColor = Ui.Muted, Text = L.T("Weder Chrome noch Edge noch Firefox wurden gefunden.") };
-                var card = AddCard(L.T("Passwörter der Browser"), (x, y, w) => { none.Location = new Point(x, y); return y + none.Fit(w); });
+                var card = AddCard(L.T("Kennwörter der Browser"), (x, y, w) => { none.Location = new Point(x, y); return y + none.Fit(w); });
                 card.Controls.Add(none);
             }
 
@@ -63,13 +63,13 @@ namespace ProfilPilot
             {
                 Text = text + L.T("\r\n\r\nDie Exportdatei ist nicht verschlüsselt: nach dem Import löschen und nicht in der Sicherung liegen lassen. Einfacher, wenn vorhanden: im Browser mit dem Google- bzw. Microsoft-Konto anmelden und synchronisieren.")
             };
-            var button = new ModernButton(L.T("Passwortseite öffnen"), MenuHelper.Key, false, k) { Margin = Padding.Empty, HeightUnits = 32 };
+            var button = new ModernButton(L.T("Kennwortseite öffnen"), MenuHelper.Key, false, k) { Margin = Padding.Empty, HeightUnits = 32 };
             button.Click += (s, e) =>
             {
                 if (!Browsers.Open(exe, url))
                     MessageBox.Show(_main, L.F("{0} konnte nicht gestartet werden.", name), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             };
-            var card = AddCard(L.F("Passwörter: {0}", name), (x, y, w) =>
+            var card = AddCard(L.F("Kennwörter: {0}", name), (x, y, w) =>
             {
                 info.Location = new Point(x, y);
                 y += info.Fit(w) + S(12);

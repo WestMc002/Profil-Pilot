@@ -227,6 +227,11 @@ Windows version; Profil Pilot detects this before the start and reports it.
 USMT start errors (e.g. 0xC0000139: Windows function missing) are shown with a
 note on the cause.
 
+USMT only runs on Windows 10 and 11, not on Windows Server. There, “Back up
+profile”, “Set scope …” and “Restore profile” are disabled. The normal backup
+(pages “Back up” and “Restore”) also works on a server if Profil Pilot runs
+without administrator rights.
+
 USMT needs administrator rights. “Restart as administrator” restarts Profil
 Pilot; Windows asks for consent or for an administrator account. With
 administrator rights, Profil Pilot only shows this page: Back up, Restore and

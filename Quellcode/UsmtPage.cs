@@ -25,6 +25,7 @@ namespace ProfilPilot
         private readonly MainForm _main;
         private readonly ModernToolTip _tip = new ModernToolTip();
         private readonly bool _elevated = Usmt.IsElevated;
+        private readonly bool _server = Usmt.IsServer; // USMT läuft nicht auf Windows Server (ab 1.41): Sichern, Umfang und Wiederherstellen gesperrt
         private string _tools;
         private readonly WrapLabel _toolInfo, _adminInfo, _scanInfo, _loadInfo, _cleanInfo;
         private readonly ModernButton _toLocal, _install;
@@ -53,6 +54,17 @@ namespace ProfilPilot
         public UsmtPage(MainForm main, float scale, string preselectSid) : base(scale, L.T("Komplettes Profil (USMT)"))
         {
             _main = main;
+
+            // ---------- Windows Server ----------
+            if (_server)
+            {
+                var serverInfo = new WrapLabel
+                {
+                    Text = L.T("USMT läuft nicht auf Windows Server. Sichern und Wiederherstellen sind auf dieser Seite deshalb gesperrt.\r\n\r\nDie Seiten „Sichern“ und „Wiederherstellen“ funktionieren auch hier, wenn Profil Pilot ohne Administratorrechte läuft.")
+                };
+                var server = AddCard("Windows Server", (x, y, w) => { serverInfo.Location = new Point(x, y); return y + serverInfo.Fit(w); });
+                server.Controls.Add(serverInfo);
+            }
 
             // ---------- USMT ----------
             _toolInfo = new WrapLabel();
@@ -98,10 +110,11 @@ namespace ProfilPilot
             {
                 Text = _elevated
                     ? L.F("Profil Pilot läuft mit Administratorrechten als {0}.", CurrentUser.Name)
+                    : _server ? L.T("Profil Pilot läuft mit normalen Rechten.")
                     : L.T("USMT braucht Administratorrechte. Profil Pilot startet dafür neu; Windows fragt nach der Zustimmung bzw. nach einem Administratorkonto.")
             };
             _elevate = Button(L.T("Als Administrator neu starten"), MenuHelper.Shield, true);
-            _elevate.Visible = !_elevated;
+            _elevate.Visible = !_elevated && !_server;
             _elevate.Click += (s, e) => _main.RestartElevated(_selected != null ? _selected.Sid : CurrentUser.Sid);
             var admin = AddCard(L.T("Administratorrechte"), (x, y, w) =>
             {
@@ -340,20 +353,20 @@ namespace ProfilPilot
                 _toolInfo.Text = L.F("Gefunden: {0}\r\nVersion {1}. Vor jedem Lauf kopiert Profil Pilot USMT in einen geschützten Ordner und prüft die Signaturen von Microsoft.", _tools, Usmt.Version(_tools));
                 _toolInfo.ForeColor = Ui.Muted;
             }
-            if (_tools == null)
+            if (_tools == null && !_server)
                 _toolInfo.Text += L.T("\r\n\r\nOder hier: „USMT von Microsoft installieren“ lädt den Installer des Windows ADK direkt bei Microsoft und installiert daraus nur USMT. Danach kann „Neben Profil Pilot speichern“ es auf den Stick kopieren.");
             // auf den Stick übernehmen: nur, wenn auf diesem PC ein Windows ADK mit USMT installiert ist
             _toLocal.Visible = Usmt.AdkInstalled;
-            _install.Visible = !Usmt.AdkInstalled;
+            _install.Visible = !Usmt.AdkInstalled && !_server;
             UpdateState();
         }
 
         private void UpdateState()
         {
             bool ok = _tools != null && _elevated && _job == null && !_main.Busy;
-            _scanStart.Enabled = ok && _selected != null;
-            _scope.Enabled = ok;
-            _loadStart.Enabled = ok;
+            _scanStart.Enabled = ok && !_server && _selected != null;
+            _scope.Enabled = ok && !_server;
+            _loadStart.Enabled = ok && !_server;
             _check.Enabled = _job == null;
             _clean.Enabled = ok;
             _toLocal.Enabled = _job == null && !_main.Busy;
@@ -852,7 +865,7 @@ namespace ProfilPilot
         /// <summary>Config.xml von ScanState erzeugen lassen (/genconfig) und die Bereiche zur Auswahl anzeigen.</summary>
         private async Task ScopeAsync()
         {
-            if (_main.Busy || _tools == null || !_elevated) return;
+            if (_main.Busy || _tools == null || !_elevated || _server) return;
             var form = FindForm();
             if (_config != null)
             {
@@ -1010,7 +1023,7 @@ namespace ProfilPilot
 
         private async Task ScanAsync()
         {
-            if (_main.Busy || _tools == null || !_elevated || _selected == null) return;
+            if (_main.Busy || _tools == null || !_elevated || _server || _selected == null) return;
             var form = FindForm();
             var profile = _selected;
             if (string.IsNullOrEmpty(profile.Account) || !Usmt.ValidAccount(profile.Account))
@@ -1206,7 +1219,7 @@ namespace ProfilPilot
 
         private async Task LoadAsync()
         {
-            if (_main.Busy || _tools == null || !_elevated) return;
+            if (_main.Busy || _tools == null || !_elevated || _server) return;
             var form = FindForm();
             string store = PrepareStore(_loadStore.Text.Trim(), false);
             if (store == null) return;

@@ -442,7 +442,7 @@ namespace ProfilPilot
             h.Add(L.T("Sicherung"), job.Folder);
             h.Add(L.T("Vorhandene Dateien"), onlyNewer ? L.T("nur ersetzt, wenn die Sicherung neuer war") : L.T("durch die Sicherung ersetzt"));
             h.Add(L.T("Dauer"), BackupPage.Duration(time));
-            h.Todo.Add(L.T("Passwörter in den Browsern importieren und die Exportdatei danach löschen (Seite „Vor dem Umzug“)."));
+            h.Todo.Add(L.T("Kennwörter in den Browsern importieren und die Exportdatei danach löschen (Seite „Vor dem Umzug“)."));
             if (selected.Any(i => i.Kind == ItemKind.Pst))
                 h.Todo.Add(L.T("Outlook-Datendateien einbinden, falls sie nicht von selbst erscheinen: Outlook › Datei › Öffnen und exportieren › Outlook-Datendatei öffnen."));
             if (selected.Any(i => i.Kind == ItemKind.Autocomplete))

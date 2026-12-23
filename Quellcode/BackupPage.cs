@@ -641,7 +641,7 @@ namespace ProfilPilot
             if (filter != null && !filter.IsEmpty) h.Add(L.T("Ausgeschlossen"), filter.Describe());
             var skippedOneDrive = Rows.Where(r => r.Item.OneDrive && !r.Checked).Select(r => r.Item.Name).ToList();
             if (skippedOneDrive.Count > 0) h.Add(L.T("Über OneDrive"), string.Join(", ", skippedOneDrive));
-            h.Todo.Add(L.T("Passwörter aus den Browsern exportieren (Seite „Vor dem Umzug“), falls noch nicht geschehen."));
+            h.Todo.Add(L.T("Kennwörter aus den Browsern exportieren (Seite „Vor dem Umzug“), falls noch nicht geschehen."));
             h.Todo.Add(L.T("PC in die neue Domäne aufnehmen und mit dem neuen Konto anmelden."));
             h.Todo.Add(L.T("Profil Pilot starten und „Wiederherstellen“ ausführen – möglichst bevor Office und die Browser zum ersten Mal laufen."));
             if (skippedOneDrive.Count > 0) h.Todo.Add(L.F("Im neuen Profil bei OneDrive anmelden: {0} kommen darüber wieder.", string.Join(", ", skippedOneDrive)));

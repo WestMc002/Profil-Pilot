@@ -14,7 +14,7 @@ Ablauf
 ------
 
 1. Im alten Profil anmelden, Profil Pilot starten.
-   Seite „Vor dem Umzug“: Passwörter aus den Browsern exportieren.
+   Seite „Vor dem Umzug“: Kennwörter aus den Browsern exportieren.
    Seite „Sichern“: Einträge wählen, Zielordner wählen (USB-Datenträger,
    zweite Partition oder Netzlaufwerk), „Sichern“.
    Im Zielordner entsteht ein Ordner „<Benutzer> JJJJ-MM-TT HHMM“.
@@ -27,7 +27,7 @@ Ablauf
    Am besten wiederherstellen, bevor Office und die Browser zum ersten Mal laufen.
    Ausnahme Firefox: einmal starten und wieder beenden, damit es ein Profil gibt.
 
-4. Passwörter im Browser importieren, die Exportdatei löschen, einmal ab- und
+4. Kennwörter im Browser importieren, die Exportdatei löschen, einmal ab- und
    wieder anmelden.
 
 
@@ -74,7 +74,7 @@ Windows-Einstellungen: Netzlaufwerke, Netzwerkdrucker samt Standarddrucker,
 Was nicht gesichert wird
 ------------------------
 
-- Passwörter der Browser. Die Browser verschlüsseln sie mit dem Windows-Konto; im
+- Kennwörter der Browser. Die Browser verschlüsseln sie mit dem Windows-Konto; im
   neuen Konto wären kopierte Dateien nicht lesbar. Deshalb über die Export- und
   Importfunktion des Browsers übernehmen (Seite „Vor dem Umzug“) oder über die
   Synchronisierung mit dem Google- bzw. Microsoft-Konto.
@@ -229,6 +229,11 @@ das ADK 10.1.26100, das Windows 10 und 11 abdeckt. Spezielle neuere Fassungen
 ihrer eigenen Windows-Version; Profil Pilot erkennt das vor dem Start und
 meldet es. Startfehler von USMT (z. B. 0xC0000139: Windows-Funktion fehlt)
 zeigt Profil Pilot mit einem Hinweis zur Ursache.
+
+USMT läuft nur auf Windows 10 und 11, nicht auf Windows Server. Dort sind
+„Profil sichern“, „Umfang festlegen …“ und „Profil wiederherstellen“ gesperrt.
+Die normale Sicherung (Seiten „Sichern“ und „Wiederherstellen“) funktioniert auch
+auf einem Server, wenn Profil Pilot ohne Administratorrechte läuft.
 
 USMT braucht Administratorrechte. „Als Administrator neu starten“ startet Profil
 Pilot neu; Windows fragt nach Zustimmung bzw. einem Administratorkonto. Mit

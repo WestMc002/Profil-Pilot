@@ -1,4 +1,4 @@
-// Profil Pilot – eigene Dateien sicher schreiben (gemeinsame Vorlage SafeFile.cs für alle Programme)
+﻿// Profil Pilot – eigene Dateien sicher schreiben (gemeinsame Vorlage SafeFile.cs für alle Programme)
 // Copyright (C) 2026 Günther Schoder · https://www.westmc002.de
 // Lizenz: GNU General Public License v3.0 oder später (siehe LICENSE)
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -31,7 +31,8 @@ namespace ProfilPilot
     /// Ordner funktionieren.
     ///
     /// Grundlage: WindowGrid 1.111; CopyAccess und kurze Namen aus RDP Pilot 1.83; Profilordner und Anlegen mehrerer Ebenen aus
-    /// Profil Pilot 1.38. Stand der Vorlage: 22.12.2026 21:00 (CreateNewFile ergänzt; before läuft vor jedem Versuch umzubenennen). Fehler in dieser Datei an den Master-Chat melden, damit alle Programme dieselbe Korrektur bekommen.
+    /// Profil Pilot 1.38. OpenChecked Teil für Teil aus Fensterpositionen wiederherstellen 2.94.
+    /// Stand der Vorlage: 23.12.2026 00:52 (Ordner wird Teil für Teil geöffnet, kein Zugriff auf ungeprüfte Pfade). Fehler in dieser Datei an den Master-Chat melden, damit alle Programme dieselbe Korrektur bekommen.
     /// </summary>
     internal static class SafeFile
     {
@@ -351,12 +352,11 @@ namespace ProfilPilot
                 }
                 path = Plain(path);
                 string profile = null;
+                // Der Wert „Local AppData“ steht in HKCU und ist änderbar, der Profilordner in HKLM nicht. Ob der Ordner darin liegt,
+                // prüft OpenChecked am geöffneten Handle, vorher wird auf den Pfad nicht zugegriffen
+                // Auch den Profilordner Teil für Teil öffnen; Grenze ist der tatsächlich geöffnete Pfad
                 if (own)
-                {
-                    // Der Wert „Local AppData“ steht in HKCU und ist änderbar, der Profilordner in HKLM nicht
-                    profile = LongName(ProfileFolder());
-                    if (!Inside(LongName(path), profile)) throw new RedirectedException(path);
-                }
+                    using (SafeFileHandle p = OpenChecked(ProfileFolder(), false, null)) profile = FinalPath(p);
                 _handle = OpenChecked(path, create, profile);
                 _final = FinalPath(_handle);
             }
@@ -421,31 +421,42 @@ namespace ProfilPilot
         }
 
         /// <summary>
-        /// Ordner öffnen und am Handle prüfen, dass es wirklich dieser Ordner ist. Mit create werden fehlende Ordner angelegt,
-        /// jeder relativ zum ebenso geprüften übergeordneten Ordner. Solange der Handle offen ist (Löschen nicht freigegeben),
-        /// kann niemand den Ordner oder einen darüber umbenennen.
+        /// Ordner öffnen, ohne je einer Umleitung zu folgen: erst das lokale Laufwerk, dann jeden Pfadteil einzeln relativ zum
+        /// schon geprüften Ordner darüber. Eine Verknüpfung wird dabei selbst geöffnet und abgelehnt, bevor der nächste Teil an
+        /// der Reihe ist, ein Netzwerkziel also nie berührt. Mit create werden fehlende Ordner angelegt. Solange der Handle offen
+        /// ist (Löschen nicht freigegeben), kann niemand den Ordner oder einen darüber umbenennen.
         /// </summary>
-        /// <param name="top">Hier und darüber nichts anlegen (Profilordner); null = keine Grenze</param>
+        /// <param name="top">Der Ordner muss hier oder darunter liegen, hier und darüber wird nichts angelegt (Profilordner); null = keine Grenze</param>
         private static SafeFileHandle OpenChecked(string path, bool create, string top)
         {
-            SafeFileHandle h = CreateFile(path, ListAndTraverse | ReadAttributes, ShareRead | ShareWrite, IntPtr.Zero, 3, BackupSemantics, IntPtr.Zero);
-            bool created = h.IsInvalid;
-            if (created)
-            {
-                int code = Marshal.GetLastWin32Error();
-                string plain = path.TrimEnd('\\'), parent = Path.GetDirectoryName(plain);
-                // 2 Datei, 3 Pfad nicht gefunden
-                if (!create || (code != 2 && code != 3) || string.IsNullOrEmpty(parent) || (top != null && !Inside(LongName(parent), top))) throw Error(code);
-                using (SafeFileHandle up = OpenChecked(parent, true, top))
-                    h = OpenIn(up, Path.GetFileName(plain), ListAndTraverse, ShareRead | ShareWrite, NtOpenIf, DirectoryFile);
-            }
+            string root = Path.GetPathRoot(path);
+            if (string.IsNullOrEmpty(root) || root.Length != 3 || root[1] != ':') throw new RedirectedException(path);
+            DriveType type = new DriveInfo(root).DriveType;
+            if (type == DriveType.Network || type == DriveType.Unknown || type == DriveType.NoRootDirectory) throw new RedirectedException(path);
+            SafeFileHandle h = CreateFile(root, ListAndTraverse | ReadAttributes, ShareRead | ShareWrite, IntPtr.Zero, 3, BackupSemantics | OpenReparsePoint, IntPtr.Zero);
+            if (h.IsInvalid) throw Error(Marshal.GetLastWin32Error());
             bool ok = false;
             try
             {
-                // relativ geöffnet wird eine Verknüpfung selbst geöffnet, das zeigt der Pfad nicht; oben fällt sie beim Vergleich auf
-                FileInfoByHandle info;
-                ok = IsAt(h, path) && (!created || (GetFileInformationByHandle(h, out info) && (info.Attributes & (uint)FileAttributes.ReparsePoint) == 0));
-                if (!ok) throw new RedirectedException(path);
+                foreach (string part in path.Substring(root.Length).Split(new[] { '\\' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    SafeFileHandle next;
+                    try { next = OpenIn(h, part, ListAndTraverse, ShareRead | ShareWrite, NtOpen, DirectoryFile); }
+                    catch (IOException ex)
+                    {
+                        int code = Code(ex); // 2 Datei, 3 Pfad nicht gefunden
+                        if (!create || (code != 2 && code != 3)) throw;
+                        if (top != null && !Inside(FinalPath(h), top)) throw new RedirectedException(path);
+                        next = OpenIn(h, part, ListAndTraverse, ShareRead | ShareWrite, NtOpenIf, DirectoryFile);
+                    }
+                    h.Dispose(); // der offene Unterordner hält die Ordner darüber fest
+                    h = next;
+                    FileInfoByHandle info;
+                    if (!GetFileInformationByHandle(h, out info) || (info.Attributes & (uint)FileAttributes.ReparsePoint) != 0) throw new RedirectedException(path);
+                }
+                // zusätzlich der Vergleich mit dem tatsächlichen Pfad (z. B. SUBST-Laufwerke) und die Lage im Profil
+                if (!IsAt(h, path) || (top != null && !Inside(FinalPath(h), top))) throw new RedirectedException(path);
+                ok = true;
                 return h;
             }
             finally { if (!ok) h.Dispose(); }
