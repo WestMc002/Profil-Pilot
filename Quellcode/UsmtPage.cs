@@ -172,7 +172,12 @@ namespace ProfilPilot
             _scope.Click += async (s, e) => await ScopeAsync();
             _scanInfo = new WrapLabel { ForeColor = Ui.Muted };
             _scanStart = Button(L.T("Profil sichern"), MenuHelper.Upload, true);
-            _scanStart.Click += async (s, e) => await ScanAsync();
+            _scanStart.Click += async (s, e) =>
+            {
+                if (_main.Busy) return;
+                try { await ScanAsync(); }
+                finally { RemoveEmptyStore(); }
+            };
             var scan = AddCard(L.T("1. Profil sichern (im alten Konto bzw. in der alten Domäne)"), (x, y, w) =>
             {
                 int lw = S(120);
@@ -324,6 +329,7 @@ namespace ProfilPilot
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
+            if (Visible) UpdateState(); // ein Vorgang auf einer anderen Seite kann inzwischen begonnen oder geendet haben
             if (Visible && !_profilesLoaded && !_server) LoadProfiles();
         }
 
@@ -421,6 +427,7 @@ namespace ProfilPilot
             _profileSelect.Text = p == null ? L.T("Profil wählen …") : p.Display;
             _tip.SetToolTip(_profileSelect, p == null ? "" : p.Display + "\r\nSID " + p.Sid);
             UpdateScanInfo();
+            UpdateState(); // „Profil sichern“ geht erst mit gewähltem Profil
         }
 
         private void UpdateScanInfo()
@@ -563,6 +570,28 @@ namespace ProfilPilot
         /// </summary>
         /// <summary>Zuletzt von PrepareStore neu angelegter Speicherort (eigener Ordner nur für USMT).</summary>
         private string _createdStore;
+
+        /// <summary>
+        /// Neu angelegten Speicherort wieder entfernen, wenn nichts hineingeschrieben wurde (z. B. zu wenig Platz oder Rückfrage
+        /// verneint). Bliebe er stehen, gälte er nach einem Neustart als fremder Ordner, und eine unvollständige Sicherung darin
+        /// würde nicht mehr automatisch gelöscht. Gelöscht wird nur ein leerer Ordner (Delete ohne Unterordner scheitert sonst).
+        /// </summary>
+        private void RemoveEmptyStore()
+        {
+            string store = _createdStore;
+            if (store == null || _main.Busy) return;
+            try
+            {
+                if (Directory.Exists(store))
+                {
+                    if (Paths.IsReparse(store) || (Protect.HasAcl(store) && !Protect.IsProtected(store))) return;
+                    if (Directory.EnumerateFileSystemEntries(store).Any()) return;
+                    Directory.Delete(store, false);
+                }
+                _createdStore = null;
+            }
+            catch (Exception) { } // bleibt stehen: ein leerer Ordner stört nicht
+        }
 
         private string PrepareStore(string store, bool create)
         {
