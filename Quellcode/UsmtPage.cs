@@ -1132,7 +1132,22 @@ namespace ProfilPilot
             return Msg.Both("Sicherung beendet: Auf dem Systemlaufwerk sind nur noch {0} frei, mindestens {1} müssen für Windows bleiben. USMT sichert mehr als nur das Profil. Bitte einen Speicherort auf einem anderen Laufwerk wählen.", Paths.Size(free), Paths.Size(SystemReserve));
         }
 
-        private async Task ScanAsync()
+        /// <summary>Erster freier Ordnername neben store („USMT-Speicher 2“, „USMT-Speicher 3“ …) oder null.</summary>
+        private static string FreeStore(string store)
+        {
+            for (int i = 2; i < 100; i++)
+            {
+                string p = store + " " + i;
+                if (!Directory.Exists(p) && !File.Exists(p)) return p;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Profil sichern. Liegt am Speicherort schon eine Sicherung, kommt die neue in einen neuen Ordner daneben (chosen); die alte
+        /// (oldStore) bleibt bis zum erfolgreichen Abschluss unverändert und wird erst danach zum Löschen angeboten.
+        /// </summary>
+        private async Task ScanAsync(string chosen = null, string oldStore = null)
         {
             if (_main.Busy || _tools == null || !_elevated || _server || _selected == null) return;
             var form = FindForm();
@@ -1161,7 +1176,7 @@ namespace ProfilPilot
                 }
             }
             var config = _config;
-            string store = PrepareStore(_scanStore.Text.Trim(), true);
+            string store = PrepareStore(chosen ?? _scanStore.Text.Trim(), true);
             if (store == null) return;
             if (Paths.IsInside(store, profile.Path))
             {
@@ -1180,20 +1195,19 @@ namespace ProfilPilot
                 var old = UsmtInfo.Load(store);
                 if (old != null && StoreShape(store, out oldHardlink) == null)
                 {
-                    // eine Sicherung von Profil Pilot: „Sicherung löschen“ anbieten (mit allen Prüfungen von „Speicher löschen“),
-                    // danach gleich weiter mit dem Sichern
-                    string what = L.F("Profil {0}, {1}", old.Account.Length > 0 ? old.Account : L.T("unbekannt"), L.DateTimeText(old.Date)) +
-                        (old.Complete ? "" : L.T(", nicht abgeschlossen")) + (oldHardlink ? L.T(", Hardlinks") : "");
-                    if (!MessageBox.Confirm(form, L.F("In „{0}“ liegt schon eine USMT-Sicherung ({1}).\r\n\r\nProfil Pilot überschreibt keine vorhandene Sicherung – scheitert die neue, wäre sonst auch die alte verloren. Die alte Sicherung lässt sich hier löschen; danach geht es direkt mit dem Sichern weiter.", store, what),
-                        MessageBoxIcon.Warning, L.T("Sicherung löschen"), false)) return;
-                    if (!await CleanAsync(store, true)) return;
-                    if (Directory.Exists(store) && Directory.EnumerateFileSystemEntries(store).Any())
+                    // eine Sicherung von Profil Pilot: nie vorab löschen – bricht die neue ab oder scheitert sie, gäbe es sonst gar keine
+                    string next = FreeStore(store);
+                    if (next == null)
                     {
-                        MessageBox.Show(form, L.F("In „{0}“ liegen noch weitere Inhalte. Bitte einen neuen Ordner angeben.", store), Ui.AppName,
-                            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        MessageBox.Show(form, L.F("Neben „{0}“ ist kein freier Ordnername mehr zu finden. Bitte einen neuen Ordner angeben.", store), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         return;
                     }
-                    await ScanAsync(); // von vorn: Speicherort neu anlegen und alle Prüfungen
+                    string what = L.F("Profil {0}, {1}", old.Account.Length > 0 ? old.Account : L.T("unbekannt"), L.DateTimeText(old.Date)) +
+                        (old.Complete ? "" : L.T(", nicht abgeschlossen")) + (oldHardlink ? L.T(", Hardlinks") : "");
+                    if (!MessageBox.Confirm(form, L.F("In „{0}“ liegt schon eine USMT-Sicherung ({1}). Sie bleibt erhalten.\r\n\r\nDie neue Sicherung kommt in einen neuen Ordner:\r\n{2}\r\n\r\nReicht der Platz nicht für beide: hier abbrechen und die alte Sicherung vorher mit „Speicher löschen“ entfernen. Sie ist dann auch weg, wenn die neue Sicherung abgebrochen wird oder scheitert.", store, what, next),
+                        MessageBoxIcon.Question, L.T("In neuen Ordner sichern"), true)) return;
+                    // danach zum Löschen anbieten: nur eine Sicherung desselben Profils
+                    await ScanAsync(next, string.Equals(old.Sid, profile.Sid, StringComparison.OrdinalIgnoreCase) ? store : null);
                     return;
                 }
                 MessageBox.Show(form, L.F("In „{0}“ liegt schon etwas{1}.\r\n\r\nProfil Pilot überschreibt keine vorhandenen Inhalte – scheitert die neue Sicherung, wäre sonst auch die alte verloren. Bitte einen neuen Ordner angeben (Profil Pilot legt ihn an) oder die alte Sicherung erst mit „Speicher löschen“ entfernen.", store, Directory.Exists(Path.Combine(store, "USMT")) ? L.T(" (eine USMT-Sicherung)") : ""),
@@ -1208,6 +1222,7 @@ namespace ProfilPilot
 
             // eigener Ordner nur für USMT: von Profil Pilot frisch angelegt (leer ist er ohnehin, siehe oben)
             bool fresh = Paths.Same(_createdStore, store);
+            bool faultless = false; // vollständig: ScanState ohne übersprungene Fehler, Prüfung bestanden
             string tools = _tools;
             bool ok = await RunJob(Msg.Both("USMT sichern"), null, "Protokoll USMT Sichern.txt", job => Guarded(store, job, L.T("Nicht gesichert"), () =>
             {
@@ -1254,7 +1269,7 @@ namespace ProfilPilot
                     string storeConfig = Path.Combine(store, "Config.xml");
                     if (configFile != null) { Usmt.CreateExclusive(storeConfig, File.ReadAllBytes(configFile)); configWritten = true; }
                     string stock = Path.Combine(store, Usmt.StockFile);
-                    string excludeFile = otherDrives ? null : Usmt.WriteDriveExclusion(work, profile.Path, job);
+                    string excludeFile = Usmt.WriteExclusion(work, profile.Path, !otherDrives, store, job);
                     string args = Usmt.Quote(store) +
                         " " + Usmt.Quote("/i:" + Path.Combine(work, "MigDocs.xml")) +
                         " " + Usmt.Quote("/i:" + Path.Combine(work, "MigApp.xml")) +
@@ -1321,7 +1336,9 @@ namespace ProfilPilot
                     }
                     info.Complete = true;
                     info.Save(store);
+                    faultless = code == 0;
                     job.Log(Msg.Both("Fertig. Speicherort: {0}", store));
+                    if (oldStore != null) job.Log(Msg.Both("Die bisherige Sicherung ist noch vorhanden: {0}", oldStore));
                     return L.F("Fertig: Profil von {0} gesichert{1}. Jetzt den PC in die neue Domäne aufnehmen und Schritt 2 ausführen.", profile.Account, code == Usmt.ErrorsSkipped ? L.T(" (einzelne Fehler übersprungen, siehe Protokoll)") : "");
                 }
                 finally
@@ -1333,6 +1350,8 @@ namespace ProfilPilot
                 }
             }));
             if (ok) { _loadStore.Text = store; ReadStore(); }
+            // erst jetzt, mit fertiger neuer Sicherung, die alte anbieten; mit übersprungenen Fehlern bleibt sie ohne Frage liegen
+            if (ok && faultless && oldStore != null && Directory.Exists(oldStore)) await CleanAsync(oldStore, store);
         }
 
         private async Task LoadAsync()
@@ -1616,10 +1635,10 @@ namespace ProfilPilot
         }
 
         /// <summary>
-        /// „Speicher löschen“. Mit <paramref name="chosen"/> für einen bestimmten Ordner (z. B. vor einer neuen Sicherung, siehe
-        /// ScanAsync), sonst für den Speicherort aus Schritt 2. Ergebnis: true, wenn der Löschvorgang ohne Fehler lief.
+        /// „Speicher löschen“. Mit <paramref name="chosen"/> für einen bestimmten Ordner (alte Sicherung, nachdem die neue in
+        /// <paramref name="newStore"/> fertig ist, siehe ScanAsync), sonst für den Speicherort aus Schritt 2. Ergebnis: true, wenn der Löschvorgang ohne Fehler lief.
         /// </summary>
-        private async Task<bool> CleanAsync(string chosen = null, bool beforeBackup = false)
+        private async Task<bool> CleanAsync(string chosen = null, string newStore = null)
         {
             if (_main.Busy || _tools == null || !_elevated) return false;
             var form = FindForm();
@@ -1684,7 +1703,8 @@ namespace ProfilPilot
                         ? L.F("\r\n\r\n{0} (z. B. „{1}“) bleibt erhalten, und mit ihm die Ordner, in denen sie liegen.", Paths.Count(foreign.Count, "Weiterer Eintrag", "Weitere Einträge"), foreign[0])
                         : L.F("\r\n\r\n{0} (z. B. „{1}“) bleiben erhalten, und mit ihnen die Ordner, in denen sie liegen.", Paths.Count(foreign.Count, "Weiterer Eintrag", "Weitere Einträge"), foreign[0]));
             }
-            if (MessageBox.Show(form, question + (beforeBackup ? L.T("\r\n\r\nDanach startet die neue Sicherung.") : L.T("\r\n\r\nErst löschen, wenn sich das neue Konto angemeldet hat und alle Daten da sind.")) + L.T("\r\n\r\nJetzt löschen?"),
+            if (MessageBox.Show(form, question + (newStore != null ? L.F("\r\n\r\nDas ist die bisherige Sicherung. Die neue ist fertig und liegt in „{0}“.", newStore)
+                    : L.T("\r\n\r\nErst löschen, wenn sich das neue Konto angemeldet hat und alle Daten da sind.") + L.T("\r\n\r\nDie Sicherung ist danach endgültig weg – auch wenn eine spätere neue Sicherung abgebrochen wird oder scheitert.")) + L.T("\r\n\r\nJetzt löschen?"),
                 Ui.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return false;
             string tools = _tools;
             bool ok = await RunJob(Msg.Both("USMT-Speicher löschen"), null, "Protokoll USMT Aufraeumen.txt", job => Guarded(store, job, L.T("Nicht gelöscht"), () =>
@@ -1740,7 +1760,7 @@ namespace ProfilPilot
                 job.Log(Msg.Both("Leeren Ordner gelöscht: {0}", store));
                 return L.T("Speicher gelöscht.");
             }));
-            if (ok && (!beforeBackup || Paths.Same(_loadStore.Text.Trim(), store))) { _loadStore.Text = Directory.Exists(store) ? store : ""; ReadStore(); }
+            if (ok && (newStore == null || Paths.Same(_loadStore.Text.Trim(), store))) { _loadStore.Text = Directory.Exists(store) ? store : ""; ReadStore(); }
             return ok;
         }
 

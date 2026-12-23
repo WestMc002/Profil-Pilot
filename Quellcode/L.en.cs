@@ -720,9 +720,6 @@ namespace ProfilPilot
                 { "Profil {0}, {1}", "Profile {0}, {1}" },
                 { ", nicht abgeschlossen", ", not finished" },
                 { ", Hardlinks", ", hard links" },
-                { "In „{0}“ liegt schon eine USMT-Sicherung ({1}).\r\n\r\nProfil Pilot überschreibt keine vorhandene Sicherung – scheitert die neue, wäre sonst auch die alte verloren. Die alte Sicherung lässt sich hier löschen; danach geht es direkt mit dem Sichern weiter.", "“{0}” already contains a USMT backup ({1}).\r\n\r\nProfil Pilot does not overwrite an existing backup – if the new one fails, the old one would be lost as well. The old backup can be deleted here; the backup then continues right away." },
-                { "Sicherung löschen", "Delete backup" },
-                { "In „{0}“ liegen noch weitere Inhalte. Bitte einen neuen Ordner angeben.", "“{0}” still contains other content. Please enter a new folder." },
                 { "In „{0}“ liegt schon etwas{1}.\r\n\r\nProfil Pilot überschreibt keine vorhandenen Inhalte – scheitert die neue Sicherung, wäre sonst auch die alte verloren. Bitte einen neuen Ordner angeben (Profil Pilot legt ihn an) oder die alte Sicherung erst mit „Speicher löschen“ entfernen.", "“{0}” already contains something{1}.\r\n\r\nProfil Pilot does not overwrite existing content – if the new backup fails, the old one would be lost as well. Please enter a new folder (Profil Pilot creates it) or first remove the old backup with “Delete store”." },
                 { " (eine USMT-Sicherung)", " (a USMT backup)" },
                 { "USMT sichert jetzt das Profil von {0}.\r\n\r\nBitte vorher alle Programme dieses Benutzers schließen (Outlook, Browser, Office).\r\n\r\nStarten?", "USMT now backs up the profile of {0}.\r\n\r\nPlease first close all programs of this user (Outlook, browsers, Office).\r\n\r\nStart?" },
@@ -793,7 +790,6 @@ namespace ProfilPilot
                 { K("Weitere Einträge", "Mehrzahl"), "Additional entries" },
                 { "\r\n\r\n{0} (z. B. „{1}“) bleibt erhalten, und mit ihm die Ordner, in denen sie liegen.", "\r\n\r\n{0} (e.g. “{1}”) is kept, and with it the folders they are in." },
                 { "\r\n\r\n{0} (z. B. „{1}“) bleiben erhalten, und mit ihnen die Ordner, in denen sie liegen.", "\r\n\r\n{0} (e.g. “{1}”) are kept, and with them the folders they are in." },
-                { "\r\n\r\nDanach startet die neue Sicherung.", "\r\n\r\nThe new backup starts afterwards." },
                 { "\r\n\r\nErst löschen, wenn sich das neue Konto angemeldet hat und alle Daten da sind.", "\r\n\r\nOnly delete once the new account has signed in and all data is there." },
                 { "\r\n\r\nJetzt löschen?", "\r\n\r\nDelete now?" },
                 { "USMT-Speicher löschen", "Delete USMT store" },
@@ -900,6 +896,13 @@ namespace ProfilPilot
                 { "Doppelt in der Sicherung, Inhalte werden verglichen: {0}", "Twice in the backup, comparing contents: {0}" },
                 { "Nicht gestartet: Ziele überschneiden sich. Es wurde nichts geschrieben.", "Not started: targets overlap. Nothing was written." },
                 { "Abgebrochen – es wurde noch nichts geschrieben.", "Cancelled – nothing has been written yet." },
+                { "In „{0}“ liegt schon eine USMT-Sicherung ({1}). Sie bleibt erhalten.\r\n\r\nDie neue Sicherung kommt in einen neuen Ordner:\r\n{2}\r\n\r\nReicht der Platz nicht für beide: hier abbrechen und die alte Sicherung vorher mit „Speicher löschen“ entfernen. Sie ist dann auch weg, wenn die neue Sicherung abgebrochen wird oder scheitert.", "“{0}” already contains a USMT backup ({1}). It is kept.\r\n\r\nThe new backup goes into a new folder:\r\n{2}\r\n\r\nIf there is not enough space for both: cancel here and first remove the old backup with “Delete store”. It is then gone even if the new backup is cancelled or fails." },
+                { "In neuen Ordner sichern", "Back up to new folder" },
+                { "Neben „{0}“ ist kein freier Ordnername mehr zu finden. Bitte einen neuen Ordner angeben.", "No free folder name could be found next to “{0}”. Please enter a new folder." },
+                { "Die bisherige Sicherung ist noch vorhanden: {0}", "The previous backup still exists: {0}" },
+                { "\r\n\r\nDas ist die bisherige Sicherung. Die neue ist fertig und liegt in „{0}“.", "\r\n\r\nThis is the previous backup. The new one is complete and is in “{0}”." },
+                { "\r\n\r\nDie Sicherung ist danach endgültig weg – auch wenn eine spätere neue Sicherung abgebrochen wird oder scheitert.", "\r\n\r\nThe backup is then gone for good – even if a later new backup is cancelled or fails." },
+                { "Vorhandene USMT-Sicherungen ausgeschlossen: {0}.", "Existing USMT backups excluded: {0}." },
             };
         }
     }

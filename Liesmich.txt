@@ -348,10 +348,15 @@ Sicherheit:
     Schlüsseldatei und Config.xml bereitstehen.
   - Profil Pilot sichert nur in einen leeren Ordner und überschreibt keine
     vorhandene Sicherung – scheitert die neue, bliebe sonst auch die alte nicht
-    erhalten. Liegt dort schon eine Sicherung von Profil Pilot, bietet es
-    „Sicherung löschen“ an (mit denselben Prüfungen wie „Speicher löschen“) und
-    sichert danach gleich weiter; sonst einen neuen Ordner angeben. Unmittelbar vor dem Start wird noch einmal
-    geprüft, und ScanState läuft ohne die Option zum Überschreiben (/o).
+    erhalten. Liegt dort schon eine Sicherung von Profil Pilot, kommt die
+    neue nach Rückfrage in einen neuen Ordner daneben (z. B. „USMT-Speicher 2“).
+    Die alte bleibt unverändert und wird erst zum Löschen angeboten, wenn die neue
+    ohne Fehler fertig ist und zum selben Profil gehört. Reicht der Platz nicht für
+    beide, die alte vorher mit „Speicher löschen“ entfernen; sie ist dann auch
+    weg, wenn die neue scheitert. Vorhandene Sicherungen daneben nimmt USMT nicht
+    mit. Liegt etwas anderes im Ordner, einen neuen angeben. Unmittelbar vor dem
+    Start wird noch einmal geprüft, und ScanState läuft ohne die Option zum
+    Überschreiben (/o).
   - USMT-Protokolle schreibt Profil Pilot nicht in den Speicherort, sondern nach
     %ProgramData%\Profil Pilot Protokolle (USMT). Lesen und schreiben dürfen dort
     nur Administratoren und SYSTEM, denn die Protokolle nennen Konten und Pfade.

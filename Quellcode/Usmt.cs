@@ -420,17 +420,17 @@ namespace ProfilPilot
         }
 
         /// <summary>
-        /// Regeldatei, die alle anderen lokalen Laufwerke (außer dem Systemlaufwerk und dem Laufwerk des Profils) von der
-        /// Sicherung ausschließt. MigDocs.xml sucht sonst auf allen lokalen Laufwerken nach Benutzerdaten und nimmt z. B. ganze
+        /// Regeldatei, die (mit otherDrives) alle anderen lokalen Laufwerke (außer dem Systemlaufwerk und dem Laufwerk des
+        /// Profils) und immer die USMT-Sicherungen von Profil Pilot neben dem Speicherort von der Sicherung ausschließt. MigDocs.xml sucht sonst auf allen lokalen Laufwerken nach Benutzerdaten und nimmt z. B. ganze
         /// Spielebibliotheken mit. unconditionalExclude gilt unabhängig von allen Regeln zum Einschließen. Ergebnis: Pfad der
-        /// Datei im Arbeitsordner oder null, wenn es keine anderen lokalen Laufwerke gibt.
+        /// Datei im Arbeitsordner oder null, wenn es nichts auszuschließen gibt.
         /// </summary>
-        public static string WriteDriveExclusion(string work, string profilePath, Job job)
+        public static string WriteExclusion(string work, string profilePath, bool otherDrives, string store, Job job)
         {
             string system = System.IO.Path.GetPathRoot(Environment.SystemDirectory);
             string profileRoot = System.IO.Path.GetPathRoot(profilePath);
             var drives = new List<string>();
-            foreach (var d in DriveInfo.GetDrives())
+            if (otherDrives) foreach (var d in DriveInfo.GetDrives())
             {
                 try
                 {
@@ -443,20 +443,49 @@ namespace ProfilPilot
                 }
                 catch { }
             }
-            if (drives.Count == 0) return null;
+            var stores = OtherStores(store);
+            if (drives.Count == 0 && stores.Count == 0) return null;
             var xml = new StringBuilder();
             xml.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n");
             xml.Append("<migration urlid=\"http://www.microsoft.com/migration/1.0/migxmlext/profilpilotlaufwerke\">\r\n");
             xml.Append("  <component type=\"Documents\" context=\"UserAndSystem\">\r\n");
-            xml.Append("    <displayName>Profil Pilot: andere Laufwerke ausschließen</displayName>\r\n");
+            xml.Append("    <displayName>Profil Pilot: andere Laufwerke und vorhandene Sicherungen ausschließen</displayName>\r\n");
             xml.Append("    <role role=\"Data\">\r\n      <rules>\r\n        <unconditionalExclude>\r\n          <objectSet>\r\n");
             foreach (string drive in drives)
                 xml.Append("            <pattern type=\"File\">").Append(drive).Append("\\* [*]</pattern>\r\n");
+            foreach (string s in stores)
+                xml.Append("            <pattern type=\"File\">").Append(System.Security.SecurityElement.Escape(s)).Append("\\* [*]</pattern>\r\n");
             xml.Append("          </objectSet>\r\n        </unconditionalExclude>\r\n      </rules>\r\n    </role>\r\n  </component>\r\n</migration>\r\n");
             string file = System.IO.Path.Combine(work, "ProfilPilot-Laufwerke.xml");
             WriteNew(file, new UTF8Encoding(false).GetBytes(xml.ToString()));
-            job.Log(Msg.Both("Andere Laufwerke ausgeschlossen: {0}.", string.Join(", ", drives)));
+            if (drives.Count > 0) job.Log(Msg.Both("Andere Laufwerke ausgeschlossen: {0}.", string.Join(", ", drives)));
+            if (stores.Count > 0) job.Log(Msg.Both("Vorhandene USMT-Sicherungen ausgeschlossen: {0}.", string.Join(", ", stores)));
             return file;
+        }
+
+        /// <summary>
+        /// Datenordner („USMT“) anderer Sicherungen von Profil Pilot neben store. MigDocs.xml nimmt auch Ordner außerhalb des Profils
+        /// mit; eine alte Sicherung käme sonst in die neue. Nur der Unterordner USMT, damit fremde Dateien daneben mitgehen.
+        /// </summary>
+        private static List<string> OtherStores(string store)
+        {
+            var list = new List<string>();
+            try
+            {
+                foreach (string dir in Directory.GetDirectories(System.IO.Path.GetDirectoryName(store)))
+                {
+                    try
+                    {
+                        string data = System.IO.Path.Combine(dir, "USMT");
+                        if (Paths.Same(dir, store) || Paths.IsReparse(dir) || !Directory.Exists(data) || Paths.IsReparse(data)) continue;
+                        if (dir.IndexOf('[') >= 0 || dir.IndexOf(']') >= 0) continue; // Sonderzeichen der USMT-Muster
+                        if (UsmtInfo.Load(dir) != null) list.Add(data);
+                    }
+                    catch { } // nicht lesbar: nicht ausschließen
+                }
+            }
+            catch { }
+            return list;
         }
 
         /// <summary>Name des Fehlerberichts im Protokollordner (wird unter „USMT-Protokolle“ zuerst angeboten).</summary>

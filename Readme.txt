@@ -341,10 +341,14 @@ Security:
     USMT, the key file and Config.xml are ready.
   - Profil Pilot only backs up into an empty folder and does not overwrite an
     existing backup – if the new one failed, the old one would not be kept
-    either. If there is already a Profil Pilot backup, it offers “Delete backup”
-    (with the same checks as “Delete store”) and then continues the backup
-    right away; otherwise enter a new folder. It is checked once more right
-    before the start, and ScanState runs without the overwrite option (/o).
+    either. If there is already a Profil Pilot backup, the new one goes into a new
+    folder next to it after a prompt (e.g. “USMT-Speicher 2”). The old one stays
+    unchanged and is only offered for deletion once the new one is complete
+    without errors and belongs to the same profile. If there is not enough space
+    for both, first remove the old one with “Delete store”; it is then gone even
+    if the new one fails. USMT does not include existing backups next to it. If
+    the folder contains anything else, enter a new one. It is checked once more
+    right before the start, and ScanState runs without the overwrite option (/o).
   - Profil Pilot does not write USMT logs to the storage location but to
     %ProgramData%\Profil Pilot Protokolle (USMT). Only administrators and SYSTEM
     may read and write there, because the logs name accounts and paths.
