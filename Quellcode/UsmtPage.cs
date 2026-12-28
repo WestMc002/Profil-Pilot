@@ -296,7 +296,7 @@ namespace ProfilPilot
             };
             _openLog = Button(L.T("Protokoll öffnen"), MenuHelper.Document, false);
             _openLog.Visible = false;
-            _openLog.Click += (s, e) => { if (!string.IsNullOrEmpty(_lastLog) && File.Exists(_lastLog)) Ui.Open(_lastLog); };
+            _openLog.Click += (s, e) => { Ui.OpenFile(_lastLog); };
             _openUsmtLogs = Button(L.T("USMT-Protokolle"), MenuHelper.Folder, false);
             _openUsmtLogs.Visible = false;
             _tip.SetToolTip(_openUsmtLogs, L.T("Protokolle von ScanState, LoadState und UsmtUtils (nur für Administratoren beschreibbar, unter %ProgramData%)"));
@@ -831,9 +831,9 @@ namespace ProfilPilot
 
 
         /// <summary>
-        /// Protokolle des letzten Laufs zur Auswahl; geöffnet im Editor. Der Ordner ist nur für Administratoren lesbar –
-        /// der Editor läuft deshalb wie Profil Pilot mit Administratorrechten (der Explorer liefe ohne und böte an, die
-        /// Rechte des Ordners zu ändern).
+        /// Protokolle des letzten Laufs zur Auswahl. Der Ordner ist nur für Administratoren lesbar: Der Editor bekäme mit
+        /// normalen Rechten keinen Zugriff und darf keine Administratorrechte bekommen, deshalb zeigt Profil Pilot sie ab 1.46
+        /// selbst (LogDialog). Nur auf Systemen ohne normale Rechte öffnet der Editor.
         /// </summary>
         private void ShowUsmtLogs()
         {
@@ -853,10 +853,23 @@ namespace ProfilPilot
             foreach (string f in files)
             {
                 string file = f;
-                menu.Items.Add(b.Item(Path.GetFileName(file), MenuHelper.Document, () => Shell.OpenText(file)));
+                menu.Items.Add(b.Item(Path.GetFileName(file), MenuHelper.Document, () => ShowUsmtLog(file)));
             }
             menu.Closed += (s, e) => BeginInvoke(new Action(menu.Dispose));
             MenuHelper.ShowOnScreen(menu, _openUsmtLogs, new Point(0, _openUsmtLogs.Height), ToolStripDropDownDirection.BelowRight);
+        }
+
+        private void ShowUsmtLog(string file)
+        {
+            if (!Usmt.CopyBlocked) { Shell.OpenText(file); return; }
+            try
+            {
+                using (var d = new LogDialog(Path.GetFileName(file), LogDialog.Read(file))) d.ShowDialog(FindForm());
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(FindForm(), L.F("Das Protokoll lässt sich nicht lesen:\r\n{0}", ex.Message), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         }
 
         /// <summary>USMT-Protokolle aus dem Arbeitsordner aufbewahren (nicht im Speicherort).</summary>

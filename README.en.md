@@ -49,7 +49,7 @@ Settings and logs are stored under `%LOCALAPPDATA%\Profil Pilot`; the program fo
 ## Build it yourself
 
 Run `Erstellen.bat` in the main folder. It uses the C# compiler of .NET Framework 4, which comes with Windows – no Visual Studio needed.
-The version is incremented automatically (shown and used in the release as major.minor only, e.g. 1.27; the EXE file version also carries the date), the previous EXE is kept under `Backup`; on request, the screenshots in `Screenshots` are created again.
+The version is incremented automatically (shown and used in the release as major.minor only, e.g. 1.27; the EXE file version also carries the date), the previous EXE is kept under `Backup`. At the end it asks: “1 Nur Testbau” (test build only, automatic after 10 seconds) or “2 Release”. “2 Release” also creates and signs the package in `Release` and needs the developer's private key for that; images and checks then run in the developer's test VM.
 
 ## Project structure
 
@@ -57,7 +57,7 @@ The version is incremented automatically (shown and used in the release as major
 |---|---|
 | `Quellcode\` | C# source files (WinForms, .NET Framework 4) and `app.manifest`; all texts in `Texte.cs` (German and English) |
 | `Resources\` | Icon and GS logo (embedded into the EXE) |
-| `Screenshots\` | Images for this page, light and dark (created by `Erstellen.bat`) |
+| `Screenshots\` | Images for this page, light and dark (created in a test VM for each release) |
 | `Release\` | ZIP and signed manifest of the current version |
 | `Erstellen.bat` | Build script |
 | `Liesmich.txt` | Full description (German) |

@@ -916,7 +916,7 @@ namespace ProfilPilot
             };
             _settings.OpenErrorLog = () =>
             {
-                if (File.Exists(ErrorLog.FilePath)) Shell.OpenText(ErrorLog.FilePath);
+                if (Usmt.IsElevated || File.Exists(ErrorLog.FilePath)) Shell.OpenText(ErrorLog.FilePath);
                 else MessageBox.Show(this, L.T("Das Fehlerprotokoll ist leer."), Ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
             };
             _settings.ShowAbout = () => AboutDialog.ShowFor(this);
@@ -1072,33 +1072,45 @@ namespace ProfilPilot
         }
     }
 
-    /// <summary>Systemprogramme nur über feste Pfade starten.</summary>
+    /// <summary>
+    /// Systemprogramme nur über feste Pfade starten. Läuft Profil Pilot mit Administratorrechten, öffnet alles nur die geprüfte
+    /// Windows-Oberfläche (ShellOpen); geht das nicht, bleibt es zu und der Grund wird gemeldet.
+    /// </summary>
     internal static class Shell
     {
-        /// <summary>Internetadresse im Standardbrowser öffnen (über den Explorer, auch aus einem Programm mit Adminrechten nicht erhöht).</summary>
+        /// <summary>Internetadresse im Standardbrowser öffnen.</summary>
         public static void OpenUrl(string url)
         {
             if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return;
-            OpenFolder(url);
+            if (Usmt.IsElevated) ShellOpen.AsNormalUser(url, "", url);
+            else StartExplorer(url);
         }
 
-        /// <summary>Textdatei im Editor öffnen (fester Pfad; aus einem Programm mit Adminrechten ebenfalls erhöht).</summary>
+        /// <summary>Textdatei im Editor öffnen (fester Pfad).</summary>
         public static void OpenText(string path)
         {
-            try
-            {
-                string notepad = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "notepad.exe");
-                using (Process.Start(new ProcessStartInfo(notepad, "\"" + path + "\"") { UseShellExecute = false })) { }
-            }
+            string notepad = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "notepad.exe");
+            if (Usmt.IsElevated) { ShellOpen.AsNormalUser(notepad, "\"" + path + "\"", path); return; }
+            try { using (Process.Start(new ProcessStartInfo(notepad, "\"" + path + "\"") { UseShellExecute = false })) { } }
             catch { }
         }
 
+        /// <summary>Ordner öffnen. Dass es ein Ordner ist, gibt der Aufrufer vor; das Ziel wird nicht abgefragt.</summary>
         public static void OpenFolder(string path)
         {
+            // mit \ am Ende ist eindeutig der Ordner gemeint, nicht z. B. eine gleichnamige .exe
+            if (Usmt.IsElevated) ShellOpen.AsNormalUser(path.TrimEnd('\\') + "\\", "", path);
+            else StartExplorer(path);
+        }
+
+        /// <summary>Explorer selbst starten: nur ohne Administratorrechte.</summary>
+        private static void StartExplorer(string target)
+        {
+            if (Usmt.IsElevated) return;
             try
             {
                 string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
-                using (Process.Start(new ProcessStartInfo(explorer, "\"" + path + "\"") { UseShellExecute = false })) { }
+                using (Process.Start(new ProcessStartInfo(explorer, "\"" + target + "\"") { UseShellExecute = false })) { }
             }
             catch { }
         }

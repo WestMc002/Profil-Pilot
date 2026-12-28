@@ -32,7 +32,7 @@ namespace ProfilPilot
     ///
     /// Grundlage: WindowGrid 1.111; CopyAccess und kurze Namen aus RDP Pilot 1.83; Profilordner und Anlegen mehrerer Ebenen aus
     /// Profil Pilot 1.38. OpenChecked Teil für Teil aus Fensterpositionen wiederherstellen 2.94.
-    /// Stand der Vorlage: 23.12.2026 00:52 (Ordner wird Teil für Teil geöffnet, kein Zugriff auf ungeprüfte Pfade). Fehler in dieser Datei an den Master-Chat melden, damit alle Programme dieselbe Korrektur bekommen.
+    /// Stand der Vorlage: 23.12.2026 20:30 (SUBST-Laufwerke werden abgelehnt, bevor etwas angelegt wird; Ordner Teil für Teil seit 00:52). Fehler in dieser Datei an den Master-Chat melden, damit alle Programme dieselbe Korrektur bekommen.
     /// </summary>
     internal static class SafeFile
     {
@@ -438,6 +438,8 @@ namespace ProfilPilot
             bool ok = false;
             try
             {
+                // SUBST-Laufwerk (zeigt auf einen anderen Ordner): ablehnen, bevor darunter etwas angelegt wird
+                if (!IsAt(h, root)) throw new RedirectedException(path);
                 foreach (string part in path.Substring(root.Length).Split(new[] { '\\' }, StringSplitOptions.RemoveEmptyEntries))
                 {
                     SafeFileHandle next;

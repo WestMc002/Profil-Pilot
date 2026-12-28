@@ -903,6 +903,12 @@ namespace ProfilPilot
                 { "\r\n\r\nDas ist die bisherige Sicherung. Die neue ist fertig und liegt in „{0}“.", "\r\n\r\nThis is the previous backup. The new one is complete and is in “{0}”." },
                 { "\r\n\r\nDie Sicherung ist danach endgültig weg – auch wenn eine spätere neue Sicherung abgebrochen wird oder scheitert.", "\r\n\r\nThe backup is then gone for good – even if a later new backup is cancelled or fails." },
                 { "Vorhandene USMT-Sicherungen ausgeschlossen: {0}.", "Existing USMT backups excluded: {0}." },
+                { "Profil Pilot läuft unter einem anderen Benutzerkonto als die Windows-Oberfläche.", "Profil Pilot is running under a different user account than the Windows desktop." },
+                { "Die Windows-Oberfläche läuft nicht nachweislich mit normalen Rechten.", "The Windows desktop is not verifiably running with normal rights." },
+                { "Windows hat noch nicht geantwortet. Vielleicht öffnet sich Folgendes noch:\n{0}\n\nBitte kurz warten, bevor es erneut versucht wird.", "Windows has not responded yet. The following may still open:\n{0}\n\nPlease wait a moment before trying again." },
+                { "Profil Pilot läuft mit Administratorrechten und hat Folgendes nicht geöffnet:\n{0}\n\nGrund: {1}\n\nBitte selbst öffnen oder Profil Pilot normal starten.", "Profil Pilot is running with administrator rights and did not open the following:\n{0}\n\nReason: {1}\n\nPlease open it yourself or start Profil Pilot normally." },
+                { "Das Protokoll lässt sich nicht lesen:\r\n{0}", "The log cannot be read:\r\n{0}" },
+                { "… (Anfang gekürzt, das vollständige Protokoll liegt im Ordner der USMT-Protokolle)", "… (beginning cut off, the complete log is in the folder of the USMT logs)" },
             };
         }
     }

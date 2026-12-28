@@ -122,10 +122,20 @@ namespace ProfilPilot
 
         public static void Open(string path)
         {
-            // Mit Administratorrechten nichts selbst über die Dateizuordnung starten (sie steht in HKCU): die laufende Oberfläche öffnet es
-            if (Usmt.IsElevated) { Shell.OpenFolder(path); return; }
+            // mit Administratorrechten nur über die geprüfte Windows-Oberfläche (siehe ShellOpen), kein Ersatzweg
+            if (Usmt.IsElevated) { ShellOpen.AsNormalUser(path, "", path); return; }
             try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
             catch { }
+        }
+
+        /// <summary>
+        /// Eigenes Protokoll oder eigenen Bericht öffnen. Mit Administratorrechten vorher nicht nachsehen, ob es die Datei noch
+        /// gibt: schon das löst bei Netzwerkpfaden und Umleitungen einen Zugriff aus.
+        /// </summary>
+        public static void OpenFile(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+            if (Usmt.IsElevated || File.Exists(path)) Open(path);
         }
 
         /// <summary>Fenster mittig auf den Bildschirm mit dem Mauszeiger setzen.</summary>

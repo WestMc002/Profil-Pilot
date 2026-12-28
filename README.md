@@ -49,7 +49,7 @@ Einstellungen und Protokolle liegen unter `%LOCALAPPDATA%\Profil Pilot`, der Pro
 ## Selbst kompilieren
 
 `Erstellen.bat` im Hauptordner ausführen. Sie nutzt den C#-Compiler aus dem .NET Framework 4, der bei Windows dabei ist – ein Visual Studio ist nicht nötig.
-Die Version wird dabei automatisch hochgezählt (angezeigt und im Release nur Haupt.Neben, z. B. 1.27; die Dateiversion der EXE trägt zusätzlich das Datum), die bisherige EXE wird unter `Backup` gesichert; auf Nachfrage werden die Screenshots in `Screenshots` neu erstellt.
+Die Version wird dabei automatisch hochgezählt (angezeigt und im Release nur Haupt.Neben, z. B. 1.27; die Dateiversion der EXE trägt zusätzlich das Datum), die bisherige EXE wird unter `Backup` gesichert. Am Ende fragt sie: „1 Nur Testbau“ (nach 10 Sekunden automatisch) oder „2 Release“. „2 Release“ erstellt und signiert zusätzlich das Paket in `Release` und braucht dafür den privaten Schlüssel des Entwicklers; Bilder und Prüfung laufen danach in dessen Test-VM.
 
 ## Projektaufbau
 
@@ -57,7 +57,7 @@ Die Version wird dabei automatisch hochgezählt (angezeigt und im Release nur Ha
 |---|---|
 | `Quellcode\` | C#-Quelldateien (WinForms, .NET Framework 4) und `app.manifest` |
 | `Resources\` | Icon und GS-Logo (werden in die EXE eingebettet) |
-| `Screenshots\` | Bilder für diese Seite, hell und dunkel (erzeugt die `Erstellen.bat`) |
+| `Screenshots\` | Bilder für diese Seite, hell und dunkel (entstehen beim Release in einer Test-VM) |
 | `Release\` | ZIP und signiertes Manifest der aktuellen Version |
 | `Erstellen.bat` | Build-Skript |
 | `Liesmich.txt` | Ausführliche Beschreibung |

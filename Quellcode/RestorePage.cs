@@ -121,7 +121,7 @@ namespace ProfilPilot
             BuildBar(L.T("Wiederherstellen"), MenuHelper.Download, L.T("Protokoll öffnen"), MenuHelper.Document);
             StartButton.Enabled = false;
             StartButton.Click += async (s, e) => await StartAsync();
-            OpenButton.Click += (s, e) => { if (!string.IsNullOrEmpty(_lastLog) && File.Exists(_lastLog)) Ui.Open(_lastLog); };
+            OpenButton.Click += (s, e) => { Ui.OpenFile(_lastLog); };
         }
 
         public bool HasSource { get { return _manifest != null; } }

@@ -251,6 +251,12 @@ auf einem anderen Laufwerk, fragt es vorher nach. Für weitere Ordner aus der
 Sicherung, die außerhalb des Profils lagen (z. B. C:\Daten), wählt man das Ziel
 mit „Ziel wählen …“ selbst; ohne diese Wahl werden sie nicht übernommen.
 
+Läuft Profil Pilot mit Administratorrechten, öffnet es Anleitung, Berichte,
+Protokolle, Ordner und Links nur über die Windows-Oberfläche des angemeldeten
+Benutzers, damit Editor, Explorer und Browser keine Administratorrechte bekommen.
+Geht das nicht (z. B. weil die Zustimmung mit einem anderen Administratorkonto
+kam), öffnet es nichts und nennt den Grund und den Pfad.
+
 Welcher USMT-Ordner verwendet wird: Liegen mehrere vor (neben Profil Pilot und
 ein installiertes ADK), nimmt Profil Pilot zuerst einen durchgehend geschützten
 Ordner, z. B. das ADK unter „Programme“.
@@ -360,7 +366,9 @@ Sicherheit:
   - USMT-Protokolle schreibt Profil Pilot nicht in den Speicherort, sondern nach
     %ProgramData%\Profil Pilot Protokolle (USMT). Lesen und schreiben dürfen dort
     nur Administratoren und SYSTEM, denn die Protokolle nennen Konten und Pfade.
-    „USMT-Protokolle“ öffnet sie im Editor. Zuerst steht dort der Fehlerbericht
+    „USMT-Protokolle“ zeigt sie in einem eigenen Fenster (der Editor hätte mit
+    normalen Rechten keinen Zugriff; auf Systemen ohne normale Rechte öffnet der
+    Editor), sehr große nur mit den letzten 4 MB. Zuerst steht dort der Fehlerbericht
     (Fehlerbericht.txt): Fehler aus ScanState bzw. LoadState nach Art
     zusammengefasst, mit Anzahl und bis zu fünf Beispielen je Art. Ins normale
     Protokoll kommen nur die Anzahlen je Fehlercode, ohne Pfade.

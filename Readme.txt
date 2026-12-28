@@ -248,6 +248,13 @@ first. For additional folders from the backup that were outside the profile (e.g
 C:\Data), you choose the target yourself with “Choose target …”; without this
 choice they are not restored.
 
+If Profil Pilot is running with administrator rights, it opens the manual,
+reports, logs, folders and links only through the Windows desktop of the
+signed-in user, so that Notepad, File Explorer and the browser do not get
+administrator rights. If that is not possible (e.g. because consent was given
+with another administrator account), it opens nothing and shows the reason and
+the path.
+
 Which USMT folder is used: if there are several (next to Profil Pilot and an
 installed ADK), Profil Pilot first takes a folder that is protected throughout,
 e.g. the ADK under “Program Files”.
@@ -352,7 +359,9 @@ Security:
   - Profil Pilot does not write USMT logs to the storage location but to
     %ProgramData%\Profil Pilot Protokolle (USMT). Only administrators and SYSTEM
     may read and write there, because the logs name accounts and paths.
-    “USMT logs” opens them in Notepad. The error report (Fehlerbericht.txt)
+    “USMT logs” shows them in a separate window (Notepad would have no access with
+    normal rights; on systems without normal rights Notepad opens them), very
+    large ones only with the last 4 MB. The error report (Fehlerbericht.txt)
     comes first: errors from ScanState or LoadState grouped by type, with the
     count and up to five examples per type. The normal log only gets the
     counts per error code, without paths.

@@ -754,7 +754,7 @@ namespace ProfilPilot
 
         /// <summary>
         /// Läuft die Windows-Oberfläche (Explorer) mit normalen Rechten im eigenen Benutzerkonto? Das Token wird nur gelesen
-        /// (TOKEN_QUERY: Erhöhung und Benutzer-SID), nicht kopiert oder verwendet. otherUser = true, wenn sie zu einem anderen
+        /// (TOKEN_QUERY: zuerst Benutzer-SID, dann Erhöhung), nicht kopiert oder verwendet. otherUser = true, wenn sie zu einem anderen
         /// Benutzerkonto gehört; eine nicht lesbare SID gilt ebenso als anderes Konto. Im Zweifel false.
         /// </summary>
         private static bool ShellIsNormal(out bool otherUser)
@@ -772,8 +772,8 @@ namespace ProfilPilot
                 if (proc == IntPtr.Zero) return false;
                 if (!OpenProcessToken(proc, 0x0008, out token)) { token = IntPtr.Zero; return false; } // TOKEN_QUERY
                 int elevated, len;
-                if (!GetTokenInformation(token, 20, out elevated, 4, out len) || elevated != 0) return false; // TokenElevation
-                // Benutzer-SID der Oberfläche (TokenUser) mit dem eigenen Konto vergleichen
+                // 1. Konto (seit 1.46 zuerst, wie in ShellOpen): Benutzer-SID der Oberfläche (TokenUser) mit dem eigenen
+                // vergleichen – ein anderes Konto zählt nie, auch nicht mit Administratorrechten
                 bool same = false;
                 try
                 {
@@ -791,7 +791,8 @@ namespace ProfilPilot
                 }
                 catch { same = false; }
                 if (!same) { otherUser = true; return false; }
-                return true;
+                // 2. Rechte (TokenElevation)
+                return GetTokenInformation(token, 20, out elevated, 4, out len) && elevated == 0;
             }
             catch { return false; }
             finally

@@ -6,12 +6,13 @@ ECHO #                                     #
 ECHO #  Autor: Guenther Schoder            #
 ECHO #         www.westmc002.de            #
 ECHO #                                     #
-ECHO #  Datum: 26.11.2026 / 22.12.2026     #
+ECHO #  Datum: 26.11.2026 / 26.12.2026     #
 ECHO #######################################
 ECHO.
 
 CD /D "%~dp0"
 SET "RESULT=0"
+SET "OFFEN="
 
 REM Nicht aus einer Sicherung starten (Backup\<Name> v<Version>\Erstellen.bat)
 FOR %%I IN ("%CD%\..") DO IF /I "%%~nxI"=="Backup" GOTO :ERR_INBACKUP
@@ -93,33 +94,22 @@ COLOR A0
 ECHO Erfolgreich erstellt: %EXE% (Version %SHORTVER%, Build %VER%)
 
 REM Optionale projektspezifische Zusatzschritte hier einfuegen
-REM Screenshots fuer GitHub aus Beispieldaten (hell und dunkel) nach Screenshots,
-REM nur auf Nachfrage: ohne Antwort nach 10 Sekunden Nein, bei /nopause nie.
-REM Bei J wird danach das Release-Paket ohne weitere Frage gleich mit erstellt.
-SET "SHOTS=0"
-IF /I "%~1"=="/nopause" GOTO :NOSHOTS
-ECHO.
-CHOICE /C JN /T 10 /D N /M "Screenshots fuer GitHub erstellen (nach 10 s automatisch Nein)"
-IF ERRORLEVEL 2 GOTO :NOSHOTS
-SET "SHOTS=1"
-ECHO Erstelle Screenshots (bitte Maus und Tastatur kurz nicht benutzen) ...
-START "" /WAIT "%EXE%" --screenshots "%CD%\Screenshots"
-IF ERRORLEVEL 1 (ECHO Hinweis: Screenshots fehlgeschlagen - siehe Screenshots\Fehler.txt) ELSE (ECHO Screenshots erstellt.)
-:NOSHOTS
-
-REM Release-Paket fuer GitHub: ZIP (EXE, Liesmich und Readme) und signiertes Manifest im Ordner
-REM Release (Schluessel und Skript in ..\Globale Signatur),
-REM nur auf Nachfrage: ohne Antwort
-REM nach 10 Sekunden Nein, bei /nopause nie; nach Screenshots (J) ohne Frage.
-REM Ein aelteres Paket wird ersetzt.
+REM Auswahl am Ende: ohne Antwort nach 10 Sekunden nur ein Testbau, bei /nopause immer.
+REM Beim Release entstehen Paket (ZIP mit EXE, Liesmich.txt und Readme.txt) und signiertes Manifest
+REM im Ordner Release (Schluessel und Skript in ..\Globale Signatur), ein aelteres Paket wird ersetzt.
+REM Bilder fuer GitHub und Pruefung laufen danach in der Test-VM, nicht mehr auf diesem PC.
+SET "VMTEST="
 IF /I "%~1"=="/nopause" GOTO :NOPAKET
-IF "%SHOTS%"=="1" GOTO :PAKET
 ECHO.
-CHOICE /C JN /T 10 /D N /M "Release-Paket erstellen und signieren (nach 10 s automatisch Nein)"
-IF ERRORLEVEL 2 GOTO :NOPAKET
-:PAKET
+ECHO   1  Nur Testbau
+ECHO   2  Release: Paket erstellen und signieren, danach Bilder und Pruefung in der Test-VM
+CHOICE /C 12 /T 10 /D 1 /N /M "Auswahl (nach 10 s automatisch 1): "
+REM Scheitert die Auswahl selbst (Rueckgabe 255), nur ein Testbau
+IF ERRORLEVEL 3 GOTO :NOPAKET
+IF NOT ERRORLEVEL 2 GOTO :NOPAKET
+
 ECHO.
-ECHO Erstelle Release-Paket ...
+ECHO Erstelle und signiere das Release-Paket ...
 SET "PAKETDIR=%CD%\Release"
 SET "PAKETNAME=%NAME: =-%-%SHORTVER%.zip"
 IF EXIST "%PAKETDIR%\" DEL /F /Q "%PAKETDIR%\*.*" >NUL 2>&1
@@ -130,6 +120,7 @@ SET "SIGNIEREN=%~dp0..\Globale Signatur\Signieren.ps1"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%SIGNIEREN%" -Programm "%NAME%" -Version "%SHORTVER%" -Paket "%PAKETDIR%\%PAKETNAME%"
 IF ERRORLEVEL 1 GOTO :ERR_PAKET
 ECHO Release-Paket erstellt und signiert: Release\%PAKETNAME%
+SET "VMTEST=1"
 GOTO :NOPAKET
 
 :ERR_PAKET
@@ -147,6 +138,19 @@ ECHO Sichere nach %BAKDIR% ...
 ROBOCOPY "%CD%" "%CD%\%BAKDIR%" /E /XD "%CD%\Backup" "%CD%\USMT" "%CD%\Release" /XF "%NEWEXE%" "Erstellen.log" /R:1 /W:1 /NFL /NDL /NJH /NJS /NP >NUL
 IF ERRORLEVEL 8 GOTO :ERR_SNAPSHOT
 ECHO Gesichert.
+
+REM Release: Test-VM in einem eigenen Fenster starten (setzt die VM auf ihren Snapshot zurueck)
+IF NOT DEFINED VMTEST GOTO :Ende
+SET "VMSTART=%~dp0..\Globale Vorgaben\Werkzeuge\Test-VM starten.bat"
+IF NOT EXIST "%VMSTART%" GOTO :NOVM
+ECHO.
+ECHO Test-VM wird gestartet: Bilder und Pruefung laufen dort von selbst.
+START "Test-VM" CMD /C ""%VMSTART%" /programm "%NAME%""
+GOTO :Ende
+
+:NOVM
+ECHO.
+SET "OFFEN=1"& ECHO Hinweis: Test-VM starten.bat nicht gefunden. Das Paket ist fertig, Bilder und Pruefung fehlen noch.
 GOTO :Ende
 
 :ERR_INBACKUP
@@ -194,5 +198,13 @@ ECHO Sicherung fehlgeschlagen.
 
 :Ende
 ECHO.
-IF /I NOT "%~1"=="/nopause" PAUSE
+REM Ohne Fehler und Hinweise schliesst sich das Fenster nach 10 Sekunden, sonst bleibt es offen
+IF /I "%~1"=="/nopause" GOTO :Schluss
+IF NOT "%RESULT%"=="0" SET "OFFEN=1"
+IF DEFINED OFFEN PAUSE
+IF DEFINED OFFEN GOTO :Schluss
+ECHO Fertig. Dieses Fenster schliesst sich nach 10 Sekunden, mit einer Taste sofort.
+"%SystemRoot%\System32\timeout.exe" /T 10 >NUL
+
+:Schluss
 ENDLOCAL & EXIT /B %RESULT%
